@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 
@@ -49,7 +50,7 @@ enum class SeekbarStyle(val label: String) {
 }
 
 enum class SeekbarThumb(val label: String) {
-    CIRCLE("Circle"), BAR("Bar"), DIAMOND("Diamond")
+    CIRCLE("Circle"), BAR("Bar"), DIAMOND("Diamond"), COOKIE("Cookie")
 }
 
 enum class ThemeMode(val label: String) {
@@ -92,7 +93,7 @@ enum class AppTheme(
         highlight = Color(0xFF7BF08D),
         secondaryAccent = Color(0xFF0BBF9A),
         bgDark = Color(0xFF0B0F0D),
-        bgLight = Color(0xFFF4F7F5),
+        bgLight = Color(0xFFF1F5F2),
         tone = Color(0xFF22D37C),
         elevatedDark = Color(0xFF141D18),
         cardDark = Color(0xFF16251D),
@@ -228,7 +229,7 @@ data class AppUiSettings(
     val showSplash: Boolean        = true,
     val floatingNav: Boolean       = false,
     val seekbarStyle: SeekbarStyle = SeekbarStyle.SQUIGGLY,
-    val seekbarThumb: SeekbarThumb = SeekbarThumb.CIRCLE,
+    val seekbarThumb: SeekbarThumb = SeekbarThumb.BAR,
     val hideTopBarOnScroll: Boolean = false,
     val showSectionPointer: Boolean = true,
     val themeMode: ThemeMode       = ThemeMode.DARK,
@@ -241,12 +242,21 @@ data class AppUiSettings(
 
 val LocalAppUiSettings = compositionLocalOf { AppUiSettings() }
 
+/**
+ * Material 3 Expressive shape scale, on Kuroha's corner ladder (4 / 8 / 16 / 24 / 28) with the
+ * Expressive "increased" steps slotted between, so every stock component rounds like the cards,
+ * dialogs and sheets built from the same tokens.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 val CoverPlayShapes = Shapes(
-    extraSmall = RoundedCornerShape(10.dp),
-    small      = RoundedCornerShape(14.dp),
-    medium     = RoundedCornerShape(CoverPlayTokens.Radius.card),
-    large      = RoundedCornerShape(CoverPlayTokens.Radius.largeCard),
-    extraLarge = RoundedCornerShape(CoverPlayTokens.Radius.sheet),
+    extraSmall          = RoundedCornerShape(4.dp),
+    small               = RoundedCornerShape(8.dp),
+    medium              = RoundedCornerShape(16.dp),
+    large               = RoundedCornerShape(20.dp),
+    largeIncreased      = RoundedCornerShape(24.dp),
+    extraLarge          = RoundedCornerShape(28.dp),
+    extraLargeIncreased = RoundedCornerShape(32.dp),
+    extraExtraLarge     = RoundedCornerShape(48.dp),
 )
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -256,6 +266,7 @@ fun CoverPlayTheme(
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
+    remember { CoverPlayUiPrefs.init(context) }
     val prefs   = remember { context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
 
     var appThemeName      by remember { mutableStateOf(prefs.getString(KEY_APP_THEME, AppTheme.IRIS_ROYAL.name) ?: AppTheme.IRIS_ROYAL.name) }
@@ -273,7 +284,7 @@ fun CoverPlayTheme(
     var showSplash        by remember { mutableStateOf(prefs.getBoolean(KEY_SHOW_SPLASH, true)) }
     var floatingNav       by remember { mutableStateOf(prefs.getBoolean(KEY_FLOATING_NAV, true)) }
     var seekbarStyleName  by remember { mutableStateOf(prefs.getString(KEY_SEEKBAR_STYLE, SeekbarStyle.SQUIGGLY.name) ?: SeekbarStyle.SQUIGGLY.name) }
-    var seekbarThumbName  by remember { mutableStateOf(prefs.getString(KEY_SEEKBAR_THUMB, SeekbarThumb.CIRCLE.name) ?: SeekbarThumb.CIRCLE.name) }
+    var seekbarThumbName  by remember { mutableStateOf(prefs.getString(KEY_SEEKBAR_THUMB, SeekbarThumb.BAR.name) ?: SeekbarThumb.BAR.name) }
     var dynamicColor      by remember { mutableStateOf(prefs.getBoolean(KEY_DYNAMIC_COLOR, false)) }
     var hideTopBar        by remember { mutableStateOf(prefs.getBoolean(KEY_HIDE_TOPBAR, false)) }
     var sectionPointer    by remember { mutableStateOf(prefs.getBoolean(KEY_SECTION_POINTER, true)) }
@@ -294,7 +305,7 @@ fun CoverPlayTheme(
                 KEY_SHOW_SPLASH         -> showSplash         = p.getBoolean(key, true)
                 KEY_FLOATING_NAV        -> floatingNav        = p.getBoolean(key, true)
                 KEY_SEEKBAR_STYLE       -> seekbarStyleName   = p.getString(key, SeekbarStyle.SQUIGGLY.name) ?: SeekbarStyle.SQUIGGLY.name
-                KEY_SEEKBAR_THUMB       -> seekbarThumbName   = p.getString(key, SeekbarThumb.CIRCLE.name) ?: SeekbarThumb.CIRCLE.name
+                KEY_SEEKBAR_THUMB       -> seekbarThumbName   = p.getString(key, SeekbarThumb.BAR.name) ?: SeekbarThumb.BAR.name
                 KEY_DYNAMIC_COLOR       -> dynamicColor       = p.getBoolean(key, false)
                 KEY_HIDE_TOPBAR         -> hideTopBar         = p.getBoolean(key, false)
                 KEY_SECTION_POINTER     -> sectionPointer     = p.getBoolean(key, true)
@@ -344,25 +355,7 @@ fun CoverPlayTheme(
 
     val appFont = AppFont.fromName(appFontName)
     val baseTypography = remember(appFont) { cinematicTypography(appFont) }
-    val scaledTypography = remember(fontScale, baseTypography) {
-        baseTypography.copy(
-            displayLarge   = baseTypography.displayLarge.copy(fontSize   = baseTypography.displayLarge.fontSize   * fontScale),
-            displayMedium  = baseTypography.displayMedium.copy(fontSize  = baseTypography.displayMedium.fontSize  * fontScale),
-            displaySmall   = baseTypography.displaySmall.copy(fontSize   = baseTypography.displaySmall.fontSize   * fontScale),
-            headlineLarge  = baseTypography.headlineLarge.copy(fontSize  = baseTypography.headlineLarge.fontSize  * fontScale),
-            headlineMedium = baseTypography.headlineMedium.copy(fontSize = baseTypography.headlineMedium.fontSize * fontScale),
-            headlineSmall  = baseTypography.headlineSmall.copy(fontSize  = baseTypography.headlineSmall.fontSize  * fontScale),
-            titleLarge     = baseTypography.titleLarge.copy(fontSize     = baseTypography.titleLarge.fontSize     * fontScale),
-            titleMedium    = baseTypography.titleMedium.copy(fontSize    = baseTypography.titleMedium.fontSize    * fontScale),
-            titleSmall     = baseTypography.titleSmall.copy(fontSize     = baseTypography.titleSmall.fontSize     * fontScale),
-            bodyLarge      = baseTypography.bodyLarge.copy(fontSize      = baseTypography.bodyLarge.fontSize      * fontScale),
-            bodyMedium     = baseTypography.bodyMedium.copy(fontSize     = baseTypography.bodyMedium.fontSize     * fontScale),
-            bodySmall      = baseTypography.bodySmall.copy(fontSize      = baseTypography.bodySmall.fontSize      * fontScale),
-            labelLarge     = baseTypography.labelLarge.copy(fontSize     = baseTypography.labelLarge.fontSize     * fontScale),
-            labelMedium    = baseTypography.labelMedium.copy(fontSize    = baseTypography.labelMedium.fontSize    * fontScale),
-            labelSmall     = baseTypography.labelSmall.copy(fontSize     = baseTypography.labelSmall.fontSize     * fontScale),
-        )
-    }
+    val scaledTypography = remember(fontScale, baseTypography) { baseTypography.scaledBy(fontScale) }
 
     CoverPlaySkeletonClockEffect()
 
@@ -371,7 +364,11 @@ fun CoverPlayTheme(
         SideEffect {
             val window = view.context.findHostWindow() ?: return@SideEffect
             window.statusBarColor = android.graphics.Color.TRANSPARENT
-            window.navigationBarColor = palette.bg.toArgb()
+            window.navigationBarColor = android.graphics.Color.TRANSPARENT
+            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                window.isNavigationBarContrastEnforced = false
+                window.isStatusBarContrastEnforced = false
+            }
             window.setBackgroundDrawable(ColorDrawable(palette.bg.toArgb()))
 
             val insetsController = WindowCompat.getInsetsController(window, view)
@@ -393,7 +390,7 @@ fun CoverPlayTheme(
         showSplash        = showSplash,
         floatingNav       = floatingNav,
         seekbarStyle      = SeekbarStyle.entries.firstOrNull { it.name == seekbarStyleName } ?: SeekbarStyle.SQUIGGLY,
-        seekbarThumb      = SeekbarThumb.entries.firstOrNull { it.name == seekbarThumbName } ?: SeekbarThumb.CIRCLE,
+        seekbarThumb      = SeekbarThumb.entries.firstOrNull { it.name == seekbarThumbName } ?: SeekbarThumb.BAR,
         hideTopBarOnScroll = hideTopBar,
         showSectionPointer = sectionPointer,
         themeMode         = themeMode,
@@ -418,7 +415,7 @@ fun CoverPlayTheme(
     ) {
         MaterialExpressiveTheme(
             colorScheme  = colorScheme,
-            motionScheme = MotionScheme.standard(),
+            motionScheme = if (CoverPlayMotion.isSmooth) MotionScheme.expressive() else MotionScheme.standard(),
             typography   = scaledTypography,
             shapes       = CoverPlayShapes,
             content      = content
@@ -480,5 +477,33 @@ fun setThemeMode(context: Context, mode: ThemeMode) {
             ThemeMode.DARK -> ThemeChoice.DARK
             ThemeMode.AMOLED -> ThemeChoice.AMOLED
         }
+    )
+}
+
+private fun androidx.compose.ui.text.TextStyle.scaled(f: Float) = copy(
+    fontSize = fontSize * f,
+    lineHeight = if (lineHeight.isSpecified) lineHeight * f else lineHeight
+)
+
+/** Applies the user's font-scale setting to every role, emphasized variants included. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+private fun androidx.compose.material3.Typography.scaledBy(f: Float): androidx.compose.material3.Typography {
+    if (f == 1f) return this
+    return copy(
+        displayLarge = displayLarge.scaled(f), displayMedium = displayMedium.scaled(f), displaySmall = displaySmall.scaled(f),
+        headlineLarge = headlineLarge.scaled(f), headlineMedium = headlineMedium.scaled(f), headlineSmall = headlineSmall.scaled(f),
+        titleLarge = titleLarge.scaled(f), titleMedium = titleMedium.scaled(f), titleSmall = titleSmall.scaled(f),
+        bodyLarge = bodyLarge.scaled(f), bodyMedium = bodyMedium.scaled(f), bodySmall = bodySmall.scaled(f),
+        labelLarge = labelLarge.scaled(f), labelMedium = labelMedium.scaled(f), labelSmall = labelSmall.scaled(f),
+        displayLargeEmphasized = displayLargeEmphasized.scaled(f), displayMediumEmphasized = displayMediumEmphasized.scaled(f),
+        displaySmallEmphasized = displaySmallEmphasized.scaled(f),
+        headlineLargeEmphasized = headlineLargeEmphasized.scaled(f), headlineMediumEmphasized = headlineMediumEmphasized.scaled(f),
+        headlineSmallEmphasized = headlineSmallEmphasized.scaled(f),
+        titleLargeEmphasized = titleLargeEmphasized.scaled(f), titleMediumEmphasized = titleMediumEmphasized.scaled(f),
+        titleSmallEmphasized = titleSmallEmphasized.scaled(f),
+        bodyLargeEmphasized = bodyLargeEmphasized.scaled(f), bodyMediumEmphasized = bodyMediumEmphasized.scaled(f),
+        bodySmallEmphasized = bodySmallEmphasized.scaled(f),
+        labelLargeEmphasized = labelLargeEmphasized.scaled(f), labelMediumEmphasized = labelMediumEmphasized.scaled(f),
+        labelSmallEmphasized = labelSmallEmphasized.scaled(f),
     )
 }

@@ -1,10 +1,12 @@
 package com.raman.CoverPlay.ui.theme
 
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Typography
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.unit.sp
 import com.raman.CoverPlay.R
@@ -62,7 +64,8 @@ private fun role(
     lineHeight: Int,
     tracking: Float,
     tabular: Boolean = false,
-    family: FontFamily = GoogleSansFlexRounded
+    family: FontFamily = GoogleSansFlexRounded,
+    lineBreak: LineBreak = LineBreak.Simple
 ) = TextStyle(
     fontFamily = family,
     fontWeight = weight,
@@ -70,32 +73,61 @@ private fun role(
     lineHeight = lineHeight.sp,
     letterSpacing = tracking.sp,
     lineHeightStyle = CenteredLines,
+    lineBreak = lineBreak,
     fontFeatureSettings = if (tabular) "tnum" else null
 )
 
+/**
+ * Type scale tuned for a media app: a clear jump between levels (display > headline > title > body > label),
+ * slightly larger reading sizes than before, generous line height on body text, tighter tracking on big
+ * sizes and open tracking on small ones, and sensible line breaking (balanced headings, calm paragraphs).
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 fun cinematicTypography(font: AppFont? = null): Typography {
     val family = font?.family ?: GoogleSansFlexRounded
-    return Typography(
-    displayLarge  = role(FontWeight.Medium, 40, 46, -1.0f, tabular = true, family = family),
-    displayMedium = role(FontWeight.Medium, 34, 40, -0.8f, tabular = true, family = family),
-    displaySmall  = role(FontWeight.Medium, 30, 36, -0.6f, tabular = true, family = family),
+    val heading = LineBreak.Heading
+    val paragraph = LineBreak.Paragraph
+    val base = Typography(
+        displayLarge  = role(FontWeight.SemiBold, 46, 54, -1.2f, tabular = true, family = family, lineBreak = heading),
+        displayMedium = role(FontWeight.SemiBold, 38, 46, -1.0f, tabular = true, family = family, lineBreak = heading),
+        displaySmall  = role(FontWeight.SemiBold, 32, 40, -0.8f, tabular = true, family = family, lineBreak = heading),
 
-    headlineLarge  = role(FontWeight.Bold,     28, 34, -0.5f, family = family),
-    headlineMedium = role(FontWeight.SemiBold, 24, 30, -0.3f, family = family),
-    headlineSmall  = role(FontWeight.SemiBold, 20, 26, -0.2f, family = family),
+        headlineLarge  = role(FontWeight.Bold,     30, 38, -0.6f, family = family, lineBreak = heading),
+        headlineMedium = role(FontWeight.Bold,     26, 33, -0.4f, family = family, lineBreak = heading),
+        headlineSmall  = role(FontWeight.SemiBold, 22, 29, -0.3f, family = family, lineBreak = heading),
 
-    titleLarge  = role(FontWeight.SemiBold, 17, 23, -0.1f, family = family),
-    titleMedium = role(FontWeight.Medium,   15, 21, 0.0f, family = family),
-    titleSmall  = role(FontWeight.Medium,   14, 20, 0.0f, family = family),
+        titleLarge  = role(FontWeight.SemiBold, 19, 26, -0.2f, family = family, lineBreak = heading),
+        titleMedium = role(FontWeight.SemiBold, 16, 22, 0.0f,  family = family, lineBreak = heading),
+        titleSmall  = role(FontWeight.Medium,   14, 20, 0.1f,  family = family, lineBreak = heading),
 
-    bodyLarge  = role(FontWeight.Normal, 15, 22, 0.05f, family = family),
-    bodyMedium = role(FontWeight.Normal, 14, 20, 0.05f, family = family),
-    bodySmall  = role(FontWeight.Normal, 12, 17, 0.1f, family = family),
+        bodyLarge  = role(FontWeight.Normal, 16, 24, 0.1f,  family = family, lineBreak = paragraph),
+        bodyMedium = role(FontWeight.Normal, 14, 21, 0.15f, family = family, lineBreak = paragraph),
+        bodySmall  = role(FontWeight.Normal, 12, 18, 0.25f, family = family, lineBreak = paragraph),
 
-    labelLarge  = role(FontWeight.SemiBold, 14, 20, 0.1f, family = family),
-    labelMedium = role(FontWeight.Medium,   12, 16, 0.2f, family = family),
-    labelSmall  = role(FontWeight.Medium,   11, 14, 0.25f, tabular = true, family = family),
-)
+        labelLarge  = role(FontWeight.SemiBold, 14, 20, 0.1f, family = family),
+        labelMedium = role(FontWeight.Medium,   12, 16, 0.4f, family = family),
+        labelSmall  = role(FontWeight.Medium,   11, 16, 0.5f, tabular = true, family = family),
+    )
+    // Material 3 Expressive "emphasized" styles: same size and metrics, one step heavier. Components such as
+    // ButtonGroup, toggle buttons and the loading indicator read these, so they must come from the same family.
+    fun TextStyle.bolder(w: FontWeight = FontWeight.Bold) = copy(fontWeight = w)
+    return base.copy(
+        displayLargeEmphasized = base.displayLarge.bolder(),
+        displayMediumEmphasized = base.displayMedium.bolder(),
+        displaySmallEmphasized = base.displaySmall.bolder(),
+        headlineLargeEmphasized = base.headlineLarge.bolder(FontWeight.ExtraBold),
+        headlineMediumEmphasized = base.headlineMedium.bolder(FontWeight.ExtraBold),
+        headlineSmallEmphasized = base.headlineSmall.bolder(),
+        titleLargeEmphasized = base.titleLarge.bolder(),
+        titleMediumEmphasized = base.titleMedium.bolder(),
+        titleSmallEmphasized = base.titleSmall.bolder(FontWeight.SemiBold),
+        bodyLargeEmphasized = base.bodyLarge.bolder(FontWeight.SemiBold),
+        bodyMediumEmphasized = base.bodyMedium.bolder(FontWeight.SemiBold),
+        bodySmallEmphasized = base.bodySmall.bolder(FontWeight.SemiBold),
+        labelLargeEmphasized = base.labelLarge.bolder(),
+        labelMediumEmphasized = base.labelMedium.bolder(FontWeight.SemiBold),
+        labelSmallEmphasized = base.labelSmall.bolder(FontWeight.SemiBold),
+    )
 }
 
 val CinematicTypography: Typography get() = cinematicTypography()

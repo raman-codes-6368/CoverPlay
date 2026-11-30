@@ -84,9 +84,13 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 val LocalShapeRotation = staticCompositionLocalOf<State<Float>> { mutableStateOf(0f) }
 
 object CoverPlaySprings {
-    fun <T> spatial(): SpringSpec<T> = spring(dampingRatio = 0.62f, stiffness = 420f)
+    fun <T> spatial(): SpringSpec<T> =
+        if (CoverPlayMotion.isSmooth) spring(dampingRatio = 0.62f, stiffness = 420f)
+        else spring(dampingRatio = 1f, stiffness = 1500f)
 
-    fun <T> effects(): SpringSpec<T> = spring(dampingRatio = 1f, stiffness = 1400f)
+    fun <T> effects(): SpringSpec<T> =
+        if (CoverPlayMotion.isSmooth) spring(dampingRatio = 1f, stiffness = 1400f)
+        else spring(dampingRatio = 1f, stiffness = 3000f)
 }
 
 object CoverPlayMaterialShapes {

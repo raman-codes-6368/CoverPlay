@@ -1,6 +1,7 @@
 package com.raman.CoverPlay.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -67,7 +68,13 @@ fun CoverPlayChip(
     )
 
     val haptic = LocalHapticFeedback.current
-    val shape = CircleShape
+    // M3E button-group feel: unselected chips are full pills, the selected one squares off to a rounded rectangle.
+    val corner by animateDpAsState(
+        targetValue = if (selected) 12.dp else 20.dp,
+        animationSpec = tween(220),
+        label = "chipCorner"
+    )
+    val shape = RoundedCornerShape(corner)
 
     Row(
         modifier = modifier
@@ -87,7 +94,7 @@ fun CoverPlayChip(
                     onClick()
                 }
             )
-            .heightIn(min = 36.dp)
+            .heightIn(min = 40.dp)
             .padding(horizontal = 16.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

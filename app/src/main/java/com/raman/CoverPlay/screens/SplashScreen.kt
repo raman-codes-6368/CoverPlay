@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
@@ -52,9 +54,6 @@ import kotlinx.coroutines.launch
 
 private val BrandBlueTop = Color(0xFF5688FD)
 private val BrandBlueBottom = Color(0xFF4575F4)
-private val BrandYellow = Color(0xFFFFD333)
-private val BrandRed = Color(0xFFFF7365)
-private val BrandBadge = Color(0xFFF9FAFF)
 
 private class MarkProgress {
     val card = Animatable(0f)
@@ -252,6 +251,15 @@ fun CoverPlaySplashScreen(onAnimationFinish: () -> Unit) {
                 )
         )
 
+        com.raman.CoverPlay.components.CoverLabsMadeBy(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(bottom = 28.dp)
+                .graphicsLayer { alpha = tagline.value.coerceIn(0f, 1f) * 0.9f },
+            clickable = false
+        )
+
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
@@ -318,7 +326,7 @@ private fun badgePath(): Path = Path().apply {
 
     for (i in 0..n) {
         val t = (i.toFloat() / n) * 2f * PI.toFloat()
-        val r = 34f + 3.6f * cos(12f * t)
+        val r = 36.75f + 2.54f * cos(9f * t - -1.5708f)
 
         val x = r * cos(t)
         val y = r * sin(t)
@@ -344,9 +352,9 @@ private fun CoverPlayMark(
 
     val play = remember {
         Path().apply {
-            moveTo(85.5f, 67.5f)
-            lineTo(114f, 84f)
-            lineTo(85.5f, 100.5f)
+            moveTo(88.6f, 71.4f)
+            lineTo(112.4f, 84.1f)
+            lineTo(88.6f, 96.8f)
             close()
         }
     }
@@ -357,13 +365,30 @@ private fun CoverPlayMark(
 
     val cardBrush = remember {
         Brush.verticalGradient(
-            colors = listOf(
-                BrandBlueTop,
-                BrandBlueBottom
-            ),
+            colors = listOf(Color(0xFF5B8DFF), Color(0xFF3D6BF0)),
             startY = 17f,
             endY = 175f
         )
+    }
+    val finRed = remember {
+        Brush.horizontalGradient(
+            0f to Color(0xFFFF7466), 0.3f to Color(0xFFFD685D), 0.5f to Color(0xFFF9564F),
+            0.7f to Color(0xFFFD685D), 1f to Color(0xFFFF7466),
+            startX = 9f, endX = 183f
+        )
+    }
+    val finYellow = remember {
+        Brush.horizontalGradient(
+            0f to Color(0xFFFFD43A), 0.3f to Color(0xFFF9C723), 0.5f to Color(0xFFEFB400),
+            0.7f to Color(0xFFF9C723), 1f to Color(0xFFFFD43A),
+            startX = 26f, endX = 166f
+        )
+    }
+    val badgeBrush = remember {
+        Brush.linearGradient(listOf(Color.White, Color(0xFFE9EEFF)), start = Offset(0f, -38f), end = Offset(0f, 38f))
+    }
+    val playBrush = remember {
+        Brush.linearGradient(listOf(Color(0xFF5B8DFF), Color(0xFF3560E8)), start = Offset(88f, 70f), end = Offset(112f, 98f))
     }
 
     Canvas(modifier = modifier) {
@@ -385,9 +410,8 @@ private fun CoverPlayMark(
                     )
                 }) {
                     drawRoundRect(
-                        color = BrandRed.copy(
-                            alpha = (r * 3f).coerceIn(0f, 1f)
-                        ),
+                        brush = finRed,
+                        alpha = (r * 3f).coerceIn(0f, 1f),
                         topLeft = Offset(9f, 62f),
                         size = Size(174f, 69f),
                         cornerRadius = CornerRadius(22f)
@@ -406,9 +430,8 @@ private fun CoverPlayMark(
                     )
                 }) {
                     drawRoundRect(
-                        color = BrandYellow.copy(
-                            alpha = (y * 3f).coerceIn(0f, 1f)
-                        ),
+                        brush = finYellow,
+                        alpha = (y * 3f).coerceIn(0f, 1f),
                         topLeft = Offset(26f, 46f),
                         size = Size(140f, 101f),
                         cornerRadius = CornerRadius(24f)
@@ -438,7 +461,7 @@ private fun CoverPlayMark(
 
             if (b > 0.01f) {
                 withTransform({
-                    translate(96f, 82f)
+                    translate(96f, 83.2f)
                     scale(b, b, pivot = Offset.Zero)
                     rotate(
                         (1f - b) * -140f + spin.value,
@@ -447,7 +470,7 @@ private fun CoverPlayMark(
                 }) {
                     drawPath(
                         path = badge,
-                        color = BrandBadge
+                        brush = badgeBrush
                     )
                 }
             }
@@ -464,14 +487,14 @@ private fun CoverPlayMark(
                 }) {
                     drawPath(
                         path = play,
-                        color = BrandBlueBottom
+                        brush = playBrush
                     )
 
                     drawPath(
                         path = play,
-                        color = BrandBlueBottom,
+                        brush = playBrush,
                         style = Stroke(
-                            width = 7f,
+                            width = 6f,
                             join = StrokeJoin.Round
                         )
                     )

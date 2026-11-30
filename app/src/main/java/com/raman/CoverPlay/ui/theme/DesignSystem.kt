@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
@@ -45,6 +46,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -100,14 +102,6 @@ class OrganicShape(
 }
 
 const val ENABLE_THEME_SCENES = false
-
-object CoverPlayMotion {
-    val standardEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
-    val standardTween = tween<Float>(durationMillis = 300, easing = standardEasing)
-    const val sheetEnterMillis = 420
-    val cardLiftSpring = spring<Float>(dampingRatio = 0.70f, stiffness = 400f)
-    val tabSelectionSpring = spring<Float>(dampingRatio = 0.75f, stiffness = 500f)
-}
 
 class CoverPlayStretchState(val density: Density) {
     val stretchAnim = Animatable(0f)
@@ -475,63 +469,78 @@ fun CoverPlayDialogBackdrop(
     }
 }
 
+/**
+ * Dialog window: a dimmed, blurred scrim and a flat Expressive card that springs in from 90% scale.
+ * [card] draws the card itself (usually [ExpressiveDialogCard]) and receives the dismiss callback.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun ExpressiveDialogWindow(
+    onDismiss: () -> Unit,
+    card: @Composable () -> Unit
+) {
+    val overVideo = LocalOverVideo.current
+    val blurActive = rememberCoverPlayWindowBlurActive()
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+    ) {
+        CoverPlayDialogBackdrop(blurRadius = 32, dim = if (blurActive) 0.32f else 0.55f)
+        CompositionLocalProvider(LocalGlassHaze provides null, LocalGlassBackdrop provides null) {
+            val body: @Composable () -> Unit = {
+                var shown by remember { mutableStateOf(false) }
+                LaunchedEffect(Unit) { shown = true }
+                val progress by animateFloatAsState(
+                    targetValue = if (shown) 1f else 0f,
+                    animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+                    label = "dialogIn"
+                )
+                val fade by animateFloatAsState(
+                    targetValue = if (shown) 1f else 0f,
+                    animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
+                    label = "dialogFade"
+                )
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .pointerInput(Unit) { detectTapGestures { onDismiss() } }
+                        .graphicsLayer {
+                            alpha = fade.coerceIn(0f, 1f)
+                            val sc = 0.90f + 0.10f * progress
+                            scaleX = sc; scaleY = sc
+                        },
+                    contentAlignment = Alignment.Center
+                ) { card() }
+            }
+            if (overVideo) CoverPlayOverVideoScope(body) else body()
+        }
+    }
+}
+
+/** Legacy shell kept for callers that supply their own column content; now the same flat card. */
 @Composable
 private fun CoverPlayDialogShell(
     onDismiss: () -> Unit,
     modifier: Modifier,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val overVideo = LocalOverVideo.current
-    val blurActive = rememberCoverPlayWindowBlurActive()
     val maxHeight = (LocalConfiguration.current.screenHeightDp * 0.86f).dp
-    val snapshot = rememberCoverPlayWindowSnapshot(enabled = !overVideo)
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
-    ) {
-        CoverPlayDialogBackdrop(blurRadius = 48, dim = if (blurActive) 0.38f else 0.55f)
-        CompositionLocalProvider(LocalGlassHaze provides null, LocalGlassBackdrop provides null) {
-            val body: @Composable () -> Unit = {
-                val st = LocalAppUiSettings.current
-                val dark = st.palette.isDark
-                var shown by remember { mutableStateOf(false) }
-                LaunchedEffect(Unit) { shown = true }
-                val progress by animateFloatAsState(
-                    targetValue = if (shown) 1f else 0f,
-                    animationSpec = tween(300, easing = MotionSpec.EmphasizedEasing),
-                    label = "dialogIn"
-                )
-                val blurIn by animateFloatAsState(
-                    targetValue = if (snapshot != null) 1f else 0f,
-                    animationSpec = tween(360, easing = MotionSpec.EmphasizedEasing),
-                    label = "dialogBlurIn"
-                )
-                CoverPlayGlassSurface(
-                    modifier = modifier
-                        .heightIn(max = maxHeight)
-                        .graphicsLayer {
-                            alpha = progress.coerceIn(0f, 1f)
-                            val sc = 0.96f + 0.04f * progress
-                            scaleX = sc; scaleY = sc
-                            translationY = (1f - progress) * 16f
-                        },
-                    shape = RoundedCornerShape(CoverPlayTokens.Radius.sheet),
-                    strong = true,
-                    overVideo = overVideo,
-                    tint = Color.Transparent,
-                    elevation = 0.dp
-                ) {
-                    Box(Modifier.matchParentSize().graphicsLayer { alpha = blurIn }.snapshotGlass(snapshot))
-                    Box(
-                        Modifier.matchParentSize().background(
-                            (if (overVideo && st.palette.isDark) st.palette.surfaceNavy else st.palette.containerHigh)
-                                .copy(alpha = 0.94f - 0.18f * blurIn)
-                        )
-                    )
-                    Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp), content = content)
-                }
+    ExpressiveDialogWindow(onDismiss) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .pointerInput(Unit) { detectTapGestures { onDismiss() } },
+            contentAlignment = Alignment.Center
+        ) {
+            Surface(
+                shape = RoundedCornerShape(47.dp),
+                color = expressiveDialogContainer(),
+                modifier = modifier
+                    .heightIn(max = maxHeight)
+                    .pointerInput(Unit) { detectTapGestures { } }
+            ) {
+                Column(modifier = Modifier.padding(24.dp), content = content)
             }
-            if (overVideo) CoverPlayOverVideoScope(body) else body()
         }
     }
 }
@@ -1111,24 +1120,15 @@ fun CoverPlayBrandIconContainer(
     modifier: Modifier = Modifier,
     size: Dp = CoverPlayDimens.iconContainer,
     @Suppress("UNUSED_PARAMETER") cornerRadius: Dp = CoverPlayTokens.Radius.icon,
-    active: Boolean = false,
+    @Suppress("UNUSED_PARAMETER") active: Boolean = false,
     @Suppress("UNUSED_PARAMETER") breathe: Boolean = false,
     content: @Composable BoxScope.() -> Unit
 ) {
-    val settings = LocalAppUiSettings.current
-    val p = settings.palette
-    val radius = if (size >= CoverPlayDimens.iconContainerLarge) 14.dp else CoverPlayTokens.Radius.icon
-    val fill = when {
-        active -> lerp(p.container, settings.accent, 0.20f)
-        p.isDark -> p.containerHigh
-        else -> lerp(p.containerHighest, settings.accent, 0.10f)
-    }
-    Box(
-        modifier = modifier
-            .size(size)
-            .clip(RoundedCornerShape(radius))
-            .background(fill),
-        contentAlignment = Alignment.Center,
+    CoverPlayShapeBadge(
+        shape = CoverPlayMaterialShapes.cookie9(),
+        modifier = modifier,
+        size = size,
+        container = LocalAppUiSettings.current.accent.copy(alpha = 0.22f),
         content = content
     )
 }
@@ -1138,14 +1138,7 @@ fun CoverPlayDurationBadge(
     text: String,
     modifier: Modifier = Modifier
 ) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.captionBadge,
-        color = Color.White,
-        modifier = modifier
-            .glassBadge(LocalAppUiSettings.current.palette.videoGlass.copy(alpha = 0.66f))
-            .padding(horizontal = 10.dp, vertical = 4.dp)
-    )
+    CoverPlayMediaPill(text, modifier)
 }
 
 fun qualityLabel(width: Int, height: Int): String {
@@ -1319,14 +1312,53 @@ fun CoverPlayDialogCloseButton(
     }
 }
 
+/** Picks a sensible badge icon from the dialog title so every dialog gets the same anatomy. */
+private fun dialogIconFor(title: String): Int {
+    val t = title.lowercase()
+    return when {
+        "delete" in t || "remove" in t || "clear" in t -> R.drawable.ic_trash_custom
+        "rename" in t -> R.drawable.ic_rename_custom
+        "playlist" in t -> R.drawable.ic_playlist_add_custom
+        "subtitle" in t || "caption" in t -> R.drawable.ic_subtitles_custom
+        "update" in t -> R.drawable.ic_updates
+        "stream" in t || "url" in t || "link" in t -> R.drawable.ic_url_custom
+        "folder" in t || "move" in t -> R.drawable.ic_folder_custom
+        "detail" in t || "info" in t -> R.drawable.ic_info_custom
+        "speed" in t -> R.drawable.ic_speed_custom
+        "sleep" in t || "timer" in t -> R.drawable.ic_stopwatch_custom
+        else -> R.drawable.ic_sparkles_outline
+    }
+}
+
+/**
+ * Material 3 Expressive dialog header: a slowly rotating cookie-shaped badge carries the icon,
+ * the headline sits beside it and a tonal close button ends the row.
+ */
 @Composable
 fun CoverPlayDialogHeader(
     title: String,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
-    trailing: @Composable (() -> Unit)? = null
+    trailing: @Composable (() -> Unit)? = null,
+    icon: Painter? = null
 ) {
-    CoverPlayDialogTitleBar(title = title, modifier = modifier, trailing = trailing, onClose = onDismiss)
+    val ui = LocalAppUiSettings.current
+    val badgeIcon = icon ?: painterResource(dialogIconFor(title))
+    CoverPlayDialogTitleBar(
+        title = title,
+        modifier = modifier,
+        trailing = trailing,
+        onClose = onDismiss,
+        leading = {
+            CoverPlayShapeBadge(
+                shape = CoverPlayMaterialShapes.cookie9(),
+                size = 48.dp,
+                container = ui.accent.copy(alpha = 0.20f)
+            ) {
+                Icon(badgeIcon, null, tint = ui.accent, modifier = Modifier.size(22.dp))
+            }
+        }
+    )
 }
 
 @Composable
@@ -1334,21 +1366,27 @@ fun CoverPlayDialog(
     onDismiss: () -> Unit,
     title: String,
     modifier: Modifier = Modifier.widthIn(max = 340.dp).fillMaxWidth(0.86f),
+    icon: Painter? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     if (LocalOverVideo.current) {
         CoverPlayPlayerPanel(visible = true, onDismiss = onDismiss, title = title, scrollable = false) { content() }
         return
     }
-    CoverPlayDialogShell(onDismiss = onDismiss, modifier = modifier) {
-        CoverPlayDialogHeader(title = title, onDismiss = onDismiss)
-        Column(
-            modifier = Modifier
-                .padding(top = 16.dp)
-                .weight(1f, fill = false)
-        ) {
-            content()
-        }
+    val maxHeight = (LocalConfiguration.current.screenHeightDp * 0.92f).dp
+    ExpressiveDialogWindow(onDismiss) {
+        ExpressiveDialogCard(
+            title = title,
+            icon = icon ?: painterResource(dialogIconFor(title)),
+            cornerAction = DialogCornerAction(
+                icon = painterResource(R.drawable.ic_close_custom),
+                label = "Close",
+                onClick = onDismiss
+            ),
+            onOutsideTap = onDismiss,
+            modifier = Modifier.heightIn(max = maxHeight),
+            content = content
+        )
     }
 }
 
@@ -1430,32 +1468,25 @@ fun CoverPlayAlertDialog(
     confirmButton: @Composable () -> Unit,
     dismissButton: @Composable (() -> Unit)? = null
 ) {
-    val settings = LocalAppUiSettings.current
-    CoverPlayDialogShell(onDismiss = onDismiss, modifier = Modifier.widthIn(max = 340.dp).fillMaxWidth(0.86f)) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleLarge,
-            color = settings.palette.textPrimary
-        )
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = text,
-            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, lineHeight = 19.sp),
-            color = settings.palette.textSecondary,
-            modifier = Modifier.weight(1f, fill = false)
-        )
-        Spacer(Modifier.height(18.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.End,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (dismissButton != null) {
-                dismissButton()
-                Spacer(Modifier.width(8.dp))
+    val maxHeight = (LocalConfiguration.current.screenHeightDp * 0.92f).dp
+    ExpressiveDialogWindow(onDismiss) {
+        ExpressiveDialogCard(
+            title = title,
+            icon = painterResource(dialogIconFor(title)),
+            message = text,
+            onOutsideTap = onDismiss,
+            modifier = Modifier.heightIn(max = maxHeight),
+            footer = {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (dismissButton != null) dismissButton()
+                    confirmButton()
+                }
             }
-            confirmButton()
-        }
+        )
     }
 }
 
@@ -1571,7 +1602,7 @@ fun CoverPlayBloomColorSwatch(
             modifier = Modifier
                 .size(size)
                 .graphicsLayer(scaleX = scale, scaleY = scale)
-                                .clip(CircleShape)
+                .clip(CircleShape)
                 .background(color)
                 .border(1.dp, LocalAppUiSettings.current.palette.outlineMedium.copy(alpha = 0.6f), CircleShape)
                 .clickable { haptic(); onClick() },
@@ -1992,59 +2023,73 @@ private val TierGoldDeep = Color(0xFFFF9E3B)
 private val NewGreen = Color(0xFF3DDC84)
 
 @Composable
-fun CoverPlayResolutionBadge(width: Int, height: Int, modifier: Modifier = Modifier, onMedia: Boolean = true) {
+fun CoverPlayResolutionBadge(width: Int, height: Int, modifier: Modifier = Modifier, onMedia: Boolean = true, adaptive: Boolean = false) {
     if (width <= 0 || height <= 0) return
     val st = LocalAppUiSettings.current
     val edge = maxOf(width, height)
     val tier = when { edge >= 3840 -> 3; edge >= 1920 -> 2; edge >= 1280 -> 1; else -> 0 }
     val label = arrayOf("SD", "HD", "FHD", "4K")[tier]
-    val base = if (onMedia) Color.White else st.palette.textPrimary
-    val gold = if (onMedia || st.palette.isDark) TierGold else Color(0xFFD98200)
-    val textColor = when (tier) { 3 -> gold; 2 -> base.copy(alpha = 0.92f); 1 -> base.copy(alpha = 0.72f); else -> base.copy(alpha = 0.52f) }
-    val shape = RoundedCornerShape(6.dp)
-    val border: Brush? = when (tier) {
-        3 -> Brush.linearGradient(listOf(gold, TierGoldDeep.copy(alpha = 0.45f)))
-        2 -> Brush.linearGradient(listOf(base.copy(alpha = 0.34f), base.copy(alpha = 0.34f)))
-        1 -> Brush.linearGradient(listOf(base.copy(alpha = 0.18f), base.copy(alpha = 0.18f)))
-        else -> null
+    val shape = CircleShape
+
+    // adaptive = same colored chip as on media, but readable on a light card (tinted fill, deeper text)
+    val light = adaptive && !st.palette.isDark
+    val fill = if (light) {
+        (if (tier == 3) Color(0xFFB26A00) else st.accent).copy(alpha = 0.14f)
+    } else if (onMedia) {
+        Color.Black.copy(alpha = 0.50f)
+    } else {
+        st.palette.containerHighest.copy(alpha = if (st.palette.isDark) 0.70f else 0.85f)
     }
-    val fill = if (onMedia) (if (tier == 3) Color(0xFF1A1206).copy(alpha = 0.55f) else Color.Black.copy(alpha = 0.40f)) else Color.Transparent
+
+    val textColor = if (light) {
+        if (tier == 3) Color(0xFFB26A00) else st.accent
+    } else if (onMedia) {
+        if (tier == 3) Color(0xFFFFD54F) else Color.White.copy(alpha = 0.92f)
+    } else {
+        if (tier == 3) st.accent else st.palette.textSecondary
+    }
+
     Text(
         text = label,
         style = MaterialTheme.typography.labelSmall.copy(
-            fontWeight = if (tier >= 2) FontWeight.ExtraBold else FontWeight.SemiBold,
-            letterSpacing = 0.8.sp
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 11.sp,
+            letterSpacing = 0.4.sp
         ),
         color = textColor,
         modifier = modifier
             .clip(shape)
             .background(fill)
-            .then(if (border != null) Modifier.border(0.6.dp, border, shape) else Modifier)
-            .padding(horizontal = 6.dp, vertical = 2.dp)
+            .padding(horizontal = 8.dp, vertical = 3.dp)
     )
 }
 
 @Composable
-fun CoverPlayNewBadge(modifier: Modifier = Modifier, onMedia: Boolean = true) {
-    val shape = RoundedCornerShape(6.dp)
+fun CoverPlayNewBadge(modifier: Modifier = Modifier, onMedia: Boolean = true, adaptive: Boolean = false) {
+    val st = LocalAppUiSettings.current
+    val shape = CircleShape
+    val light = adaptive && !st.palette.isDark
+    val fill = if (light) Color(0xFF1B7F4B).copy(alpha = 0.14f)
+    else if (onMedia) Color.Black.copy(alpha = 0.50f) else st.palette.containerHighest.copy(alpha = 0.75f)
+    val color = if (light) Color(0xFF1B7F4B) else if (onMedia) Color(0xFF6EE7B7) else st.accent
+
     Row(
         modifier = modifier
             .clip(shape)
-            .then(
-                if (onMedia) Modifier
-                    .background(Color.Black.copy(alpha = 0.40f))
-                    .border(0.6.dp, NewGreen.copy(alpha = 0.5f), shape)
-                    .padding(horizontal = 6.dp, vertical = 2.dp)
-                else Modifier
-            ),
+            .background(fill)
+            .padding(horizontal = 8.dp, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        Box(Modifier.size(5.dp).background(NewGreen, CircleShape))
+        Box(Modifier.size(4.dp).background(color, CircleShape))
         Text(
-            text = if (onMedia) "NEW" else "New",
-            style = MaterialTheme.typography.captionBadge,
-            color = NewGreen
+            text = "NEW",
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.4.sp
+            ),
+            color = color
         )
     }
 }
@@ -2053,23 +2098,34 @@ fun CoverPlayNewBadge(modifier: Modifier = Modifier, onMedia: Boolean = true) {
 fun CoverPlayMediaPill(text: String, modifier: Modifier = Modifier) {
     Text(
         text = text,
-        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.3.sp),
+        style = MaterialTheme.typography.labelSmall.copy(
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
+            letterSpacing = 0.2.sp
+        ),
         color = Color.White.copy(alpha = 0.95f),
         maxLines = 1,
         modifier = modifier
-            .clip(RoundedCornerShape(6.dp))
-            .background(Color.Black.copy(alpha = 0.45f))
-            .padding(horizontal = 6.dp, vertical = 2.dp)
+            .clip(CircleShape)
+            .background(Color.Black.copy(alpha = 0.50f))
+            .padding(horizontal = 8.dp, vertical = 3.dp)
     )
 }
 
 @Composable
 fun CoverPlayProgressBar(progress: Float, modifier: Modifier = Modifier, height: Dp = 3.dp) {
-    val st = LocalAppUiSettings.current
-    Box(modifier.fillMaxWidth().height(height).background(Color.White.copy(alpha = 0.22f))) {
+    val progressColor = LocalAppUiSettings.current.accent
+    Box(
+        modifier
+            .fillMaxWidth()
+            .height(height)
+            .background(Color.Black.copy(alpha = 0.25f))
+    ) {
         Box(
-            Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).fillMaxHeight()
-                .background(Brush.horizontalGradient(listOf(st.accent.copy(alpha = 0.85f), st.highlight)))
+            Modifier
+                .fillMaxWidth(progress.coerceIn(0f, 1f))
+                .fillMaxHeight()
+                .background(progressColor)
         )
     }
 }

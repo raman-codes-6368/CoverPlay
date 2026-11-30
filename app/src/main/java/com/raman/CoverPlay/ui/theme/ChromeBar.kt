@@ -63,7 +63,7 @@ fun CoverPlayScrollAwareTopBar(
     val show = !enabled || visible
     val reveal by animateFloatAsState(
         targetValue = if (show) 1f else 0f,
-        animationSpec = spring(dampingRatio = 0.85f, stiffness = 420f),
+        animationSpec = CoverPlayMotion.spatialDefault(),
         label = "topBarReveal",
     )
     Box(
@@ -82,7 +82,7 @@ fun Modifier.chromeFade(
     val p = LocalAppUiSettings.current.palette
     val edge by animateFloatAsState(
         targetValue = if (scrolled) 1f else 0f,
-        animationSpec = tween(260, easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)),
+        animationSpec = CoverPlayMotion.effects(260),
         label = "headerEdge",
     )
     val live = rememberCoverPlayHasLiveBlur()

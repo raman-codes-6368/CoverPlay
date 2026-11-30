@@ -133,6 +133,13 @@ import com.raman.CoverPlay.util.rememberCoverPlayHaptic
 import com.raman.CoverPlay.util.rememberCoverPlayHapticFeedback
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import com.raman.CoverPlay.update.CoverPlayUpdateDialog
+import com.raman.CoverPlay.update.UpdateChecker
+import com.raman.CoverPlay.update.UpdateInfo
+import com.raman.CoverPlay.update.UpdateResult
+import com.raman.CoverPlay.components.CoverLabsBrandCard
+import com.raman.CoverPlay.components.CoverLabsMadeBy
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -228,11 +235,22 @@ fun CoverPlaySettingsScreen(onClearHistory: () -> Unit, onReplayAppTour: () -> U
     val scope = rememberCoroutineScope()
 
     var currentPage by remember { mutableStateOf(SettingsPage.MAIN) }
-    LaunchedEffect(currentPage) { settingsListState.scrollToItem(0) }
+    // Scrolling down hides the top bar and switches on the top edge-blur strip (AppChrome.visible = false).
+    // Leaving a category resets the list to the top, but nothing scrolls up, so the chrome state stayed
+    // "hidden" and a stray blurred bar was left across the top of the main settings page. Reveal the chrome
+    // whenever the page changes, and do it synchronously on back so there is no frame with the strip drawn.
+    LaunchedEffect(currentPage) {
+        AppChrome.reveal()
+        settingsListState.scrollToItem(0)
+    }
+    DisposableEffect(Unit) { onDispose { AppChrome.reveal() } }
 
-    BackHandler(enabled = currentPage != SettingsPage.MAIN) {
+    val goBackToMain: () -> Unit = {
+        AppChrome.reveal()
         currentPage = SettingsPage.MAIN
     }
+
+    BackHandler(enabled = currentPage != SettingsPage.MAIN) { goBackToMain() }
 
     var defaultSpeed     by remember { mutableFloatStateOf(prefs.getFloat(KEY_DEFAULT_SPEED, 1.0f)) }
     var resumePlayback   by remember { mutableStateOf(prefs.getBoolean(KEY_RESUME_PLAYBACK, true)) }
@@ -251,6 +269,9 @@ fun CoverPlaySettingsScreen(onClearHistory: () -> Unit, onReplayAppTour: () -> U
     var pinchToZoom       by remember { mutableStateOf(prefs.getBoolean(KEY_PINCH_TO_ZOOM, true)) }
     var hapticStrength    by remember { mutableIntStateOf(CoverPlayHaptics.strength(context)) }
     var showHapticSheet   by remember { mutableStateOf(false) }
+    var checkingUpdate    by remember { mutableStateOf(false) }
+    var updateStatus      by remember { mutableStateOf<String?>(null) }
+    var updateToShow      by remember { mutableStateOf<UpdateInfo?>(null) }
     var backgroundPlay    by remember { mutableStateOf(prefs.getBoolean(KEY_BACKGROUND_PLAY, false)) }
 
     val aspectOptions   = listOf("Fit", "Fill", "Zoom")
@@ -317,7 +338,7 @@ fun CoverPlaySettingsScreen(onClearHistory: () -> Unit, onReplayAppTour: () -> U
                         if (!isSearchActive) searchQuery = ""
                     },
                     onBack = {
-                        if (currentPage != SettingsPage.MAIN) currentPage = SettingsPage.MAIN
+                        if (currentPage != SettingsPage.MAIN) goBackToMain()
                     },
                     showBackButton = currentPage != SettingsPage.MAIN,
                     showExtraActions = false,
@@ -328,14 +349,14 @@ fun CoverPlaySettingsScreen(onClearHistory: () -> Unit, onReplayAppTour: () -> U
             AnimatedContent(
                 targetState = currentPage,
                 transitionSpec = {
-                    val emph = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
+                    val emph = CoverPlayMotion.EmphasizedDecelerate
                     val dirv = if (targetState != SettingsPage.MAIN) 1 else -1
-                    ((slideInHorizontally(tween(440, easing = emph)) { dirv * it / 3 } +
-                            fadeIn(tween(320, 60, easing = emph)) +
-                            scaleIn(tween(440, easing = emph), initialScale = 0.96f)) togetherWith
-                            (slideOutHorizontally(tween(320, easing = emph)) { -dirv * it / 5 } +
-                                    fadeOut(tween(180)) +
-                                    scaleOut(tween(320), targetScale = 0.97f)))
+                    ((slideInHorizontally(tween(CoverPlayMotion.ms(440), easing = emph)) { dirv * it / 3 } +
+                            fadeIn(tween(CoverPlayMotion.ms(320), CoverPlayMotion.ms(60), easing = emph)) +
+                            scaleIn(tween(CoverPlayMotion.ms(440), easing = emph), initialScale = 0.96f)) togetherWith
+                            (slideOutHorizontally(tween(CoverPlayMotion.ms(320), easing = emph)) { -dirv * it / 5 } +
+                                    fadeOut(tween(CoverPlayMotion.ms(180))) +
+                                    scaleOut(tween(CoverPlayMotion.ms(320)), targetScale = 0.97f)))
                 },
                 label = "SettingsNav",
                 modifier = Modifier.fillMaxSize()
@@ -372,6 +393,11 @@ fun CoverPlaySettingsScreen(onClearHistory: () -> Unit, onReplayAppTour: () -> U
                             ).filter { shouldShow(it.label, it.search) }
                             itemsIndexed(catEntries, key = { _, c -> c.label }) { i, c ->
                                 CoverPlaySettingsCategoryCard(painterResource(c.icon), c.label, c.sub, i, catEntries.size) { currentPage = c.page }
+                            }
+                            item {
+                                Box(Modifier.fillMaxWidth().padding(top = 28.dp, bottom = 8.dp), contentAlignment = Alignment.Center) {
+                                    CoverLabsMadeBy()
+                                }
                             }
                         }
 
@@ -546,6 +572,87 @@ fun CoverPlaySettingsScreen(onClearHistory: () -> Unit, onReplayAppTour: () -> U
                                                     hideTopBar = it
                                                     save { putBoolean(KEY_HIDE_TOPBAR, it) }
                                                 }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (shouldShow("Motion & Blur") || shouldShow("Animation Style") || shouldShow("Navigation blur")) {
+                                settingsCard("Motion & Blur") {
+                                    if (shouldShow("Animation Style", "Smooth premium or simple fast animations and transitions")) {
+                                        item {
+                                            Column(modifier = Modifier.fillMaxWidth()) {
+                                                CoverPlaySettingsRow(
+                                                    icon = painterResource(R.drawable.ic_sparkles_outline),
+                                                    title = "Animation Style",
+                                                    subtitle = CoverPlayUiPrefs.motionStyle.tagline
+                                                )
+                                                Box(Modifier.padding(start = CoverPlayDimens.cardPadding, end = CoverPlayDimens.cardPadding, bottom = CoverPlayDimens.cardPadding)) {
+                                                    CoverPlaySegmented(
+                                                        options = MotionStyle.entries.toList(),
+                                                        selected = CoverPlayUiPrefs.motionStyle,
+                                                        label = { it.label },
+                                                        onSelect = { CoverPlayUiPrefs.setMotionStyle(it) }
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                    if (shouldShow("Navigation blur", "Bottom bar backdrop blur radius")) {
+                                        item {
+                                            Column(modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+                                                CoverPlaySettingsRow(
+                                                    icon = painterResource(R.drawable.ic_grid_custom),
+                                                    title = "Navigation Blur",
+                                                    subtitle = if (CoverPlayUiPrefs.navGlassBlur < 1f) "Off" else "${CoverPlayUiPrefs.navGlassBlur.roundToInt()} dp"
+                                                )
+                                                Box(Modifier.padding(horizontal = CoverPlayDimens.cardPadding)) {
+                                                    CoverPlaySlider(
+                                                        value = CoverPlayUiPrefs.navGlassBlur,
+                                                        onValueChange = { CoverPlayUiPrefs.setNavGlassBlur(it) },
+                                                        valueRange = 0f..60f
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                    if (shouldShow("Navigation bar opacity", "Bottom bar surface opacity")) {
+                                        item {
+                                            Column(modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+                                                CoverPlaySettingsRow(
+                                                    icon = painterResource(R.drawable.ic_grid_custom),
+                                                    title = "Navigation Bar Opacity",
+                                                    subtitle = "${(CoverPlayUiPrefs.navGlassOpacity * 100).roundToInt()}%  ·  lower shows more of the blurred content"
+                                                )
+                                                Box(Modifier.padding(horizontal = CoverPlayDimens.cardPadding)) {
+                                                    CoverPlaySlider(
+                                                        value = CoverPlayUiPrefs.navGlassOpacity,
+                                                        onValueChange = { CoverPlayUiPrefs.setNavGlassOpacity(it) },
+                                                        valueRange = 0f..1f
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                    if (shouldShow("Reset navigation bar", "Restore default navigation bar blur")) {
+                                        item {
+                                            CoverPlaySettingsClickRow(
+                                                icon = painterResource(R.drawable.ic_replay_custom),
+                                                label = "Reset Navigation Bar",
+                                                value = "",
+                                                onClick = { CoverPlayUiPrefs.resetNavGlass() }
+                                            )
+                                        }
+                                    }
+                                    if (shouldShow("Edge Blur", "Progressive blur at screen edges when the top bar hides")) {
+                                        item {
+                                            CoverPlaySettingsToggleRow(
+                                                icon = painterResource(R.drawable.ic_filter_custom),
+                                                label = "Edge Blur",
+                                                sublabel = if (CoverPlayUiPrefs.edgeBlur) "Soft blur at top and bottom when the top bar hides" else "Off",
+                                                checked = CoverPlayUiPrefs.edgeBlur,
+                                                onCheckedChange = { CoverPlayUiPrefs.setEdgeBlur(it) }
                                             )
                                         }
                                     }
@@ -984,19 +1091,20 @@ fun CoverPlaySettingsScreen(onClearHistory: () -> Unit, onReplayAppTour: () -> U
                         }
 
                         SettingsPage.ABOUT_APP -> {
+                            item { CoverLabsBrandCard(appName = "CoverPlay", version = UpdateChecker.installedVersion(context)) }
                             if (shouldShow("App Information") || shouldShow("Version") || shouldShow("For Feedback") || shouldShow("Check for Updates")) {
                                 settingsCard("App Information") {
-                                    if (shouldShow("Version", "3.0.5")) {
+                                    if (shouldShow("Version", "3.1.8")) {
                                         item {
                                             Box(
                                                 modifier = Modifier.easterEggTaps(7) {
-                                                    showSecret(context, "🛠️ Developer mode unlocked… CoverPlay v3.0.5")
+                                                    showSecret(context, "🛠️ Developer mode unlocked… CoverPlay v3.1.8")
                                                 }
                                             ) {
                                                 CoverPlaySettingsInfoRow(
                                                     icon = painterResource(R.drawable.ic_info_custom),
                                                     label = "Version",
-                                                    value = "3.0.5"
+                                                    value = UpdateChecker.installedVersion(context)
                                                 )
                                             }
                                         }
@@ -1022,10 +1130,35 @@ fun CoverPlaySettingsScreen(onClearHistory: () -> Unit, onReplayAppTour: () -> U
                                             CoverPlaySettingsUpdateRow(
                                                 icon = painterResource(R.drawable.ic_updates),
                                                 label = "Check for Updates",
-                                                status = "v3.0.5 (Latest)",
+                                                status = when {
+                                                    checkingUpdate -> "Checking GitHub…"
+                                                    updateStatus != null -> updateStatus!!
+                                                    else -> "v${UpdateChecker.installedVersion(context)} · tap to check"
+                                                },
                                                 onClick = {
-                                                    android.widget.Toast.makeText(context, Quips.update(), android.widget.Toast.LENGTH_SHORT).show()
+                                                    if (!checkingUpdate) {
+                                                        checkingUpdate = true
+                                                        scope.launch {
+                                                            when (val r = UpdateChecker.check(context, ignoreSkipped = false)) {
+                                                                is UpdateResult.Available -> { updateStatus = "Version ${r.info.versionName} is available"; updateToShow = r.info }
+                                                                is UpdateResult.UpToDate -> updateStatus = "v${r.installed} · You're up to date"
+                                                                is UpdateResult.Failed -> updateStatus = r.reason
+                                                            }
+                                                            checkingUpdate = false
+                                                        }
+                                                    }
                                                 }
+                                            )
+                                        }
+                                    }
+                                    if (shouldShow("Check automatically", "Look for new versions on GitHub when the app opens")) {
+                                        item {
+                                            CoverPlaySettingsToggleRow(
+                                                icon = painterResource(R.drawable.ic_download_custom),
+                                                label = "Check Automatically",
+                                                sublabel = if (CoverPlayUiPrefs.autoUpdateCheck) "Looks for new versions when the app opens" else "Off",
+                                                checked = CoverPlayUiPrefs.autoUpdateCheck,
+                                                onCheckedChange = { CoverPlayUiPrefs.setAutoUpdateCheck(it) }
                                             )
                                         }
                                     }
@@ -1072,6 +1205,8 @@ fun CoverPlaySettingsScreen(onClearHistory: () -> Unit, onReplayAppTour: () -> U
         }
     }
 
+    updateToShow?.let { CoverPlayUpdateDialog(it) { updateToShow = null } }
+
     if (showHapticSheet) {
         CoverPlayBottomSheet(onDismiss = { showHapticSheet = false }) {
             val view = androidx.compose.ui.platform.LocalView.current
@@ -1093,10 +1228,18 @@ fun CoverPlaySettingsScreen(onClearHistory: () -> Unit, onReplayAppTour: () -> U
                 Spacer(modifier = Modifier.height(32.dp))
                 CoverPlaySlider(
                     value = hapticStrength.toFloat(),
-                    onValueChange = { hapticStrength = (it / 5f).roundToInt() * 5 },
+                    onValueChange = {
+                        val snapped = (it / 5f).roundToInt() * 5
+                        if (snapped != hapticStrength) {
+                            hapticStrength = snapped
+                            // Apply immediately and let the user feel every level while dragging.
+                            CoverPlayHaptics.setStrength(context, snapped)
+                            CoverPlayHaptics.perform(view, firm = snapped >= 67, force = true)
+                        }
+                    },
                     onValueChangeFinished = {
                         CoverPlayHaptics.setStrength(context, hapticStrength)
-                        CoverPlayHaptics.perform(view)
+                        CoverPlayHaptics.perform(view, firm = true, force = true)
                     },
                     valueRange = 0f..100f
                 )
@@ -1106,7 +1249,7 @@ fun CoverPlaySettingsScreen(onClearHistory: () -> Unit, onReplayAppTour: () -> U
                     onClick = {
                         hapticStrength = CoverPlayHaptics.DEFAULT_STRENGTH
                         CoverPlayHaptics.setStrength(context, hapticStrength)
-                        CoverPlayHaptics.perform(view)
+                        CoverPlayHaptics.perform(view, force = true)
                     },
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -1277,7 +1420,7 @@ private fun CoverPlaySettingsCategoryCard(
     onClick: () -> Unit
 ) {
     val ui = LocalAppUiSettings.current
-    val shape = segmentedShape(index, count)
+    val shape = settingsSegmentShape(index, count)
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -1305,7 +1448,7 @@ private fun LazyListScope.settingsCard(title: String, content: CardRows.() -> Un
                 Modifier
                     .fillMaxWidth()
                     .padding(horizontal = CoverPlayDimens.screenHorizontal)
-                    .padding(top = if (i > 0) 3.dp else 0.dp)
+                    .padding(top = if (i > 0) 2.dp else 0.dp)
             ) {
                 CoverPlaySettingsSegment(index = i, count = c.rows.size) { row() }
             }
@@ -1316,7 +1459,7 @@ private fun LazyListScope.settingsCard(title: String, content: CardRows.() -> Un
 @Composable
 private fun CoverPlaySettingsSegment(index: Int, count: Int, content: @Composable () -> Unit) {
     val ui = LocalAppUiSettings.current
-    val shape = segmentedShape(index, count)
+    val shape = settingsSegmentShape(index, count)
     Box(
         modifier = Modifier
             .fillMaxWidth()

@@ -211,6 +211,14 @@ object Humor {
         "File not found. Witness protection?" to "It may have been moved or deleted.",
         "Permission denied. Bouncer says no" to "The system won't let us in."
     )
+    private val localBlocked = listOf(
+        "Your router is giving us the cold shoulder" to "Android 17 blocks local-network access until you allow Nearby devices for CoverPlay in system settings.",
+        "Stuck at the front door of your LAN" to "Allow Nearby devices for CoverPlay in system settings, then try again."
+    )
+    private val serverRefused = listOf(
+        "The server slammed the door" to "It answered, but refused the stream. The link may have expired or need a login.",
+        "Access denied, no velvet rope here" to "The server said no. Check the link, or whether it needs a sign-in."
+    )
     private val network = listOf(
         "Wi-Fi took a vacation" to "The stream couldn't connect. Try again later.",
         "Buffering… forever" to "The internet said \"brb\" and never came back."
@@ -222,6 +230,8 @@ object Humor {
         val pool = when {
             "DECOD" in e || "UNSUPPORTED" in e || "EXCEEDS" in e -> codec
             "NOT FOUND" in e || "NO PERMISSION" in e || "PERMISSION" in e -> missing
+            "LOCAL NETWORK" in e -> localBlocked
+            "BAD HTTP STATUS" in e || "BAD HTTP" in e -> serverRefused
             "NETWORK" in e || "TIMEOUT" in e || "HTTP" in e -> network
             else -> corrupt
         }
@@ -679,7 +689,7 @@ object Quips {
         SettingsPage.PLAYER_CUSTOMIZE -> "Your player, your rules. Move things around."
         SettingsPage.PRIVACY_HISTORY -> "What happens in CoverPlay stays in CoverPlay."
         SettingsPage.ABOUT_DEVELOPER -> "Made with caffeine, curiosity and a suspicious amount of Kotlin."
-        SettingsPage.ABOUT_APP -> "Version 3.0.5: now with 12% more easter eggs. (Unverified.)"
+        SettingsPage.ABOUT_APP -> "Version 3.1.8: now with 12% more easter eggs. (Unverified.)"
     }
 
     fun empty(title: String): String = pick(
@@ -728,7 +738,7 @@ object Quips {
     }
 
     private val updates = listOf(
-        "CoverPlay v3.0.5 is up to date. Faster than your Wi-Fi.",
+        "CoverPlay v3.1.8 is up to date. Faster than your Wi-Fi.",
         "Latest version confirmed. Nothing to download, go watch something.",
         "You're current. Unlike your watchlist."
     )

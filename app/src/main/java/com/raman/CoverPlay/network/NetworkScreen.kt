@@ -82,6 +82,7 @@ class NetworkController(
     private val context: Context,
     private val scope: CoroutineScope,
     private val nav: NetworkNav,
+    private val localNet: LocalNetworkAccess,
     private val onPlay: (VideoFile, List<VideoFile>, String) -> Unit
 ) {
     val connections = mutableStateListOf<NetConnection>().apply { addAll(NetworkStore.load(context)) }
@@ -98,7 +99,9 @@ class NetworkController(
 
     private fun persist() = NetworkStore.save(context, connections.toList())
 
-    fun load(conn: NetConnection, rel: String) {
+    fun load(conn: NetConnection, rel: String) = localNet.ensure(conn.host) { loadNow(conn, rel) }
+
+    private fun loadNow(conn: NetConnection, rel: String) {
         loading = true; error = null
         scope.launch {
             val res = withContext(Dispatchers.IO) { runCatching { NetClients.get(conn).list(rel) } }
@@ -167,7 +170,8 @@ fun rememberCoverPlayNetworkController(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val latestPlay by rememberUpdatedState(onPlay)
-    val controller = remember { NetworkController(context, scope, nav) { v, l, t -> latestPlay(v, l, t) } }
+    val localNet = rememberLocalNetworkAccess()
+    val controller = remember { NetworkController(context, scope, nav, localNet) { v, l, t -> latestPlay(v, l, t) } }
     LaunchedEffect(Unit) { controller.restore() }
     return controller
 }

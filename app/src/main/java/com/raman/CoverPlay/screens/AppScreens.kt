@@ -133,6 +133,8 @@ import com.raman.CoverPlay.ui.theme.CoverPlayGlassSurface
 import com.raman.CoverPlay.ui.theme.CoverPlayIconButton
 import com.raman.CoverPlay.ui.theme.CoverPlayLoaderBadge
 import com.raman.CoverPlay.ui.theme.CoverPlayMaterialShapes
+import com.raman.CoverPlay.ui.theme.CoverPlayShapeBadge
+import com.raman.CoverPlay.ui.theme.segmentedShape
 import com.raman.CoverPlay.ui.theme.CoverPlayMediaPill
 import com.raman.CoverPlay.ui.theme.CoverPlayNewBadge
 import com.raman.CoverPlay.ui.theme.CoverPlayProgressBar
@@ -487,28 +489,28 @@ fun CoverPlayGreetingHeader(
                 modifier = Modifier
                     .graphicsLayer {
                         alpha = a1
-                        translationY = (1f - a1) * 10.dp.toPx()
+                        translationY = (1f - a1) * 6.dp.toPx()
                     }
                     .clip(CircleShape)
-                    .background(accent.copy(alpha = 0.14f))
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                    .background(accent.copy(alpha = 0.12f))
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 val rotation = LocalShapeRotation.current
                 Box(
                     Modifier
-                        .size(10.dp)
+                        .size(8.dp)
                         .graphicsLayer { rotationZ = rotation.value }
                         .background(accent, CoverPlayMaterialShapes.cookie6())
                 )
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(6.dp))
                 Text(
                     text = dateText,
-                    style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 0.6.sp),
+                    style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.5.sp, fontWeight = FontWeight.SemiBold),
                     color = accent
                 )
             }
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(6.dp))
             AnimatedContent(
                 targetState = line.first,
                 transitionSpec = {
@@ -522,19 +524,19 @@ fun CoverPlayGreetingHeader(
                     text = buildAnnotatedString {
                         append(headline)
                         if (!userName.isNullOrBlank()) {
-                            append(",\n")
+                            append(", ")
                             withStyle(SpanStyle(brush = gradient)) { append(userName) }
                         }
                     },
-                    style = MaterialTheme.typography.headlineLarge,
+                    style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
                     color = settings.palette.textPrimary,
                     modifier = Modifier.graphicsLayer {
                         alpha = a2
-                        translationY = (1f - a2) * 14.dp.toPx()
+                        translationY = (1f - a2) * 8.dp.toPx()
                     }
                 )
             }
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(2.dp))
             AnimatedContent(
                 targetState = line.second,
                 transitionSpec = {
@@ -546,11 +548,11 @@ fun CoverPlayGreetingHeader(
             ) { sub ->
                 Text(
                     text = sub,
-                    style = MaterialTheme.typography.bodyLarge,
+                    style = MaterialTheme.typography.bodyMedium,
                     color = settings.palette.textSecondary,
                     modifier = Modifier.graphicsLayer {
                         alpha = a3
-                        translationY = (1f - a3) * 14.dp.toPx()
+                        translationY = (1f - a3) * 8.dp.toPx()
                     }
                 )
             }
@@ -735,17 +737,27 @@ fun CoverPlayMainTopAppBar(
 
     val searchP by animateFloatAsState(
         targetValue = if (isSearchActive) 1f else 0f,
-        animationSpec = spring(dampingRatio = 0.86f, stiffness = 520f),
+        animationSpec = CoverPlayMotion.spatialDefault(),
         label = "searchProgress"
     )
 
+    var searchWasActive by remember { mutableStateOf(false) }
     LaunchedEffect(isSearchActive) {
         if (isSearchActive) {
-            withFrameNanos { }
-            withFrameNanos { }
-            runCatching { focusRequester.requestFocus() }
+            searchWasActive = true
+            AppChrome.reveal()
+            // wait for the field to be composed and laid out before focusing
+            repeat(3) { withFrameNanos { } }
+            var tries = 0
+            while (tries < 5) {
+                val ok = runCatching { focusRequester.requestFocus() }.isSuccess
+                if (ok) break
+                tries++
+                withFrameNanos { }
+            }
             keyboard?.show()
-        } else {
+        } else if (searchWasActive) {
+            searchWasActive = false
             focusManager.clearFocus()
             keyboard?.hide()
         }
@@ -763,8 +775,8 @@ fun CoverPlayMainTopAppBar(
             ) {
                 AnimatedVisibility(
                     visible = showBackButton && !isSearchActive,
-                    enter = fadeIn(tween(160)) + expandHorizontally(tween(200), expandFrom = Alignment.Start),
-                    exit = fadeOut(tween(120)) + shrinkHorizontally(tween(160), shrinkTowards = Alignment.Start)
+                    enter = fadeIn(CoverPlayMotion.effects(160)) + expandHorizontally(CoverPlayMotion.spatialDefault(), expandFrom = Alignment.Start),
+                    exit = fadeOut(CoverPlayMotion.effects(120)) + shrinkHorizontally(CoverPlayMotion.exit(180), shrinkTowards = Alignment.Start)
                 ) {
                     CoverPlayIconButton(
                         painter = painterResource(R.drawable.ic_back_custom),
@@ -801,6 +813,7 @@ fun CoverPlayMainTopAppBar(
                                     transformOrigin = TransformOrigin(1f, 0.5f)
                                     val sc = 0.88f + 0.12f * searchP
                                     scaleX = sc
+                                    scaleY = 0.94f + 0.06f * searchP
                                 },
                             placeholder = "Search videos",
                             focusRequester = focusRequester,
@@ -821,8 +834,8 @@ fun CoverPlayMainTopAppBar(
                     )
                     AnimatedVisibility(
                         visible = !isSearchActive,
-                        enter = fadeIn(tween(180, delayMillis = 60)) + expandHorizontally(tween(220), expandFrom = Alignment.End),
-                        exit = fadeOut(tween(100)) + shrinkHorizontally(tween(180), shrinkTowards = Alignment.End)
+                        enter = fadeIn(tween(CoverPlayMotion.ms(180), delayMillis = CoverPlayMotion.ms(60))) + expandHorizontally(CoverPlayMotion.spatialDefault(), expandFrom = Alignment.End),
+                        exit = fadeOut(CoverPlayMotion.effects(100)) + shrinkHorizontally(CoverPlayMotion.exit(180), shrinkTowards = Alignment.End)
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -1238,7 +1251,7 @@ fun CoverPlayRecentVideoCard(
             Modifier
                 .fillMaxWidth()
                 .aspectRatio(16 / 9f)
-                .clip(RoundedCornerShape(22.dp))
+                .clip(RoundedCornerShape(20.dp))
                 .background(settings.palette.containerLowest)
                 .skeleton(active = !thumbReady && !settings.hideThumbnails)
         ) {
@@ -1256,9 +1269,9 @@ fun CoverPlayRecentVideoCard(
             Box(
                 Modifier.fillMaxSize().background(
                     Brush.verticalGradient(
-                        0f to Color.Black.copy(alpha = 0.22f),
+                        0f to Color.Black.copy(alpha = 0.25f),
                         0.4f to Color.Transparent,
-                        1f to Color.Black.copy(alpha = 0.50f)
+                        1f to Color.Black.copy(alpha = 0.55f)
                     )
                 )
             )
@@ -1269,7 +1282,7 @@ fun CoverPlayRecentVideoCard(
                 CoverPlayResolutionBadge(video.width, video.height)
                 Spacer(Modifier.weight(1f))
                 Box(
-                    Modifier.size(30.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.38f)).aliveClickable { onRemove() },
+                    Modifier.size(28.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.40f)).aliveClickable { onRemove() },
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(painterResource(R.drawable.ic_close_custom), "Remove from history", tint = Color.White.copy(alpha = 0.92f), modifier = Modifier.size(12.dp))
@@ -1280,20 +1293,20 @@ fun CoverPlayRecentVideoCard(
                 Modifier.align(Alignment.BottomEnd).padding(10.dp)
             )
         }
-        Column(Modifier.padding(start = 8.dp, end = 8.dp, top = 12.dp, bottom = 6.dp)) {
+        Column(Modifier.padding(start = 8.dp, end = 8.dp, top = 10.dp, bottom = 4.dp)) {
             Text(
                 text = remember(video.path, video.name) { cardTitle(video) },
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                 color = settings.palette.textPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(8.dp))
             if (progress > 0f) {
-                Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(settings.accent.copy(alpha = 0.18f))) {
+                Box(Modifier.fillMaxWidth().height(5.dp).clip(CircleShape).background(settings.accent.copy(alpha = 0.18f))) {
                     Box(Modifier.fillMaxWidth(shownProgress.coerceIn(0f, 1f)).fillMaxHeight().clip(CircleShape).background(settings.accent))
                 }
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(6.dp))
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (savedPos > 0L) {
@@ -1733,8 +1746,8 @@ private fun CoverPlaySuggestedPill(text: String, modifier: Modifier = Modifier, 
     Row(
         modifier = modifier
             .clip(CircleShape)
-            .background(Color.Black.copy(alpha = 0.52f))
-            .padding(horizontal = 11.dp, vertical = 6.dp),
+            .background(Color.Black.copy(alpha = 0.50f))
+            .padding(horizontal = 8.dp, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (dot != null) {
@@ -2072,56 +2085,116 @@ fun CoverPlayVideoListScreen(
     CoverPlayVideoActionsHost(actionVideo = actionVideo, activeDialog = activeDialog, allFolders = allFolders, onDismiss = { actionVideo = null; activeDialog = null }, onPickDialog = { activeDialog = it }, onVideoChanged = { expandedVideoId = null; onVideoChanged() }, onPlayVideo = onVideoClick)
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CoverPlayFilterSortSheet(currentSort: FolderSortOrder, currentLayout: LayoutMode, onSortSelected: (FolderSortOrder) -> Unit, onLayoutSelected: (LayoutMode) -> Unit, onDismiss: () -> Unit) {
+private fun CoverPlaySortLayoutSheet(
+    labels: List<String>,
+    selected: Int,
+    onSelect: (Int) -> Unit,
+    currentLayout: LayoutMode,
+    onLayoutSelected: (LayoutMode) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val ui = LocalAppUiSettings.current
+    val p = ui.palette
+    val accent = ui.accent
     CoverPlayBottomSheet(onDismiss = onDismiss) {
-        Text("Sort Options", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = LocalAppUiSettings.current.palette.textPrimary)
-        CoverPlayQuipLine(Quips.dialog("sort options"), modifier = Modifier.padding(top = 2.dp))
-        Spacer(modifier = Modifier.height(22.dp))
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            FolderSortOrder.entries.forEach { order ->
-                val isSelected = order == currentSort
-                CoverPlayCardSurface(
-                    modifier = Modifier.fillMaxWidth(),
-                    cornerRadius = 20.dp,
-                    selected = isSelected,
-                    onClick = { onSortSelected(order); onDismiss() }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            CoverPlayShapeBadge(shape = CoverPlayMaterialShapes.cookie9(), size = 52.dp, container = accent.copy(alpha = 0.22f)) {
+                Icon(painterResource(R.drawable.ic_filter_custom), null, tint = accent, modifier = Modifier.size(22.dp))
+            }
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Sort & Layout", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = p.textPrimary)
+                CoverPlayQuipLine(Quips.dialog("order layout sort"), modifier = Modifier.padding(top = 2.dp))
+            }
+        }
+        Spacer(Modifier.height(22.dp))
+        Text("SORT BY", style = MaterialTheme.typography.sectionOverline, color = accent)
+        Spacer(Modifier.height(10.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            labels.forEachIndexed { i, label ->
+                val sel = i == selected
+                val shape = segmentedShape(i, labels.size, outer = 24.dp, inner = 6.dp)
+                val fill = if (sel) androidx.compose.ui.graphics.lerp(p.containerHigh, accent, 0.22f) else p.containerHigh
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(shape)
+                        .background(fill)
+                        .aliveClickable { onSelect(i); onDismiss() }
+                        .padding(horizontal = 20.dp, vertical = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(modifier = Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(order.label, style = MaterialTheme.typography.titleMedium, color = if (isSelected) BrandAccent else LocalAppUiSettings.current.palette.textPrimary, fontWeight = if(isSelected) FontWeight.SemiBold else FontWeight.Normal)
-                        if (isSelected) Icon(painterResource(R.drawable.ic_radio_on_custom), null, tint = BrandAccent, modifier = Modifier.size(24.dp))
+                    Text(
+                        label,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = if (sel) accent else p.textPrimary,
+                        fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (sel) {
+                        CoverPlayShapeBadge(shape = CoverPlayMaterialShapes.cookie6(), size = 30.dp, container = accent) {
+                            Icon(painterResource(R.drawable.ic_check_custom), null, tint = accent.onFill(), modifier = Modifier.size(16.dp))
+                        }
+                    } else {
+                        Icon(painterResource(R.drawable.ic_radio_off_custom), null, tint = p.textTertiary, modifier = Modifier.size(22.dp))
                     }
                 }
             }
         }
+        Spacer(Modifier.height(22.dp))
+        Text("LAYOUT", style = MaterialTheme.typography.sectionOverline, color = accent)
+        Spacer(Modifier.height(10.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            listOf(LayoutMode.LIST to ("List" to R.drawable.ic_list_custom), LayoutMode.GRID to ("Grid" to R.drawable.ic_grid_custom)).forEachIndexed { i, (mode, meta) ->
+                val sel = mode == currentLayout
+                val shape = if (i == 0) RoundedCornerShape(topStart = 28.dp, bottomStart = 28.dp, topEnd = 6.dp, bottomEnd = 6.dp)
+                else RoundedCornerShape(topStart = 6.dp, bottomStart = 6.dp, topEnd = 28.dp, bottomEnd = 28.dp)
+                val ink = if (sel) accent.onFill() else p.textPrimary
+                Row(
+                    Modifier
+                        .weight(1f)
+                        .height(56.dp)
+                        .clip(shape)
+                        .background(if (sel) accent else p.containerHigh)
+                        .aliveClickable { onLayoutSelected(mode) },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Icon(painterResource(meta.second), null, tint = ink, modifier = Modifier.size(22.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(meta.first, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = ink)
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
+fun CoverPlayFilterSortSheet(currentSort: FolderSortOrder, currentLayout: LayoutMode, onSortSelected: (FolderSortOrder) -> Unit, onLayoutSelected: (LayoutMode) -> Unit, onDismiss: () -> Unit) {
+    CoverPlaySortLayoutSheet(
+        labels = FolderSortOrder.entries.map { it.label },
+        selected = FolderSortOrder.entries.indexOf(currentSort),
+        onSelect = { onSortSelected(FolderSortOrder.entries[it]) },
+        currentLayout = currentLayout,
+        onLayoutSelected = onLayoutSelected,
+        onDismiss = onDismiss
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
 fun CoverPlayVideoFilterSortSheet(currentSort: VideoSortOrder, currentLayout: LayoutMode, onSortSelected: (VideoSortOrder) -> Unit, onLayoutSelected: (LayoutMode) -> Unit, onDismiss: () -> Unit) {
-    CoverPlayBottomSheet(onDismiss = onDismiss) {
-        Text("Order & Layout", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = LocalAppUiSettings.current.palette.textPrimary)
-        CoverPlayQuipLine(Quips.dialog("order layout sort"), modifier = Modifier.padding(top = 2.dp))
-        Spacer(modifier = Modifier.height(22.dp))
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            VideoSortOrder.entries.forEach { order ->
-                val isSelected = order == currentSort
-                CoverPlayCardSurface(
-                    modifier = Modifier.fillMaxWidth(),
-                    cornerRadius = 20.dp,
-                    selected = isSelected,
-                    onClick = { onSortSelected(order); onDismiss() }
-                ) {
-                    Row(modifier = Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(order.label, style = MaterialTheme.typography.titleMedium, color = if (isSelected) BrandAccent else LocalAppUiSettings.current.palette.textPrimary, fontWeight = if(isSelected) FontWeight.SemiBold else FontWeight.Normal)
-                        if (isSelected) Icon(painterResource(R.drawable.ic_radio_on_custom), null, tint = BrandAccent, modifier = Modifier.size(24.dp))
-                    }
-                }
-            }
-        }
-    }
+    CoverPlaySortLayoutSheet(
+        labels = VideoSortOrder.entries.map { it.label },
+        selected = VideoSortOrder.entries.indexOf(currentSort),
+        onSelect = { onSortSelected(VideoSortOrder.entries[it]) },
+        currentLayout = currentLayout,
+        onLayoutSelected = onLayoutSelected,
+        onDismiss = onDismiss
+    )
 }
 
 @Composable
@@ -2261,35 +2334,113 @@ fun CoverPlayMoveToFolderDialog(video: VideoFile, allFolders: List<VideoFolder>,
 fun CoverPlayDetailsDialog(video: VideoFile, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val ui = LocalAppUiSettings.current
-    CoverPlayDialog(onDismiss = onDismiss, title = "Details") {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(88.dp, 56.dp).clip(RoundedCornerShape(10.dp)).background(ui.palette.containerLowest)) {
-                if (ui.hideThumbnails) CoverPlayTriangleThumbPlaceholder(modifier = Modifier.fillMaxSize())
-                else AsyncImage(
-                    model = ImageRequest.Builder(context).data(video.uri).videoFrameMillis(1000).crossfade(true).build(),
-                    contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop
-                )
+    val p = ui.palette
+    val summary = listOfNotNull(
+        formatDuration(video.duration).takeIf { video.duration > 0 },
+        video.height.takeIf { it > 0 }?.let { "${it}p" },
+        formatSize(video.size)
+    ).joinToString("  ·  ")
+    CoverPlayBottomSheet(onDismiss = onDismiss) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    Modifier
+                        .size(104.dp, 60.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(p.containerLowest)
+                ) {
+                    if (ui.hideThumbnails) CoverPlayTriangleThumbPlaceholder(modifier = Modifier.fillMaxSize())
+                    else AsyncImage(
+                        model = ImageRequest.Builder(context).data(video.uri).videoFrameMillis(1000).crossfade(true).build(),
+                        contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop
+                    )
+                }
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        cardTitle(video),
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = p.textPrimary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (summary.isNotEmpty()) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(summary, style = MaterialTheme.typography.labelMedium, color = p.textTertiary, maxLines = 1)
+                    }
+                }
+                Spacer(Modifier.width(8.dp))
+                CoverPlayDialogCloseButton(onClick = onDismiss)
             }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(cardTitle(video), style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), color = ui.palette.textPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Spacer(Modifier.height(4.dp))
-                CoverPlayResolutionBadge(video.width, video.height, onMedia = false)
+            Spacer(Modifier.height(20.dp))
+
+            // Key facts
+            val stats = buildList {
+                add(MetaStatItem(painterResource(R.drawable.ic_storage_custom), "Size", formatSize(video.size)))
+                add(MetaStatItem(painterResource(R.drawable.ic_stopwatch_custom), "Length", formatDuration(video.duration)))
+                if (video.width > 0 && video.height > 0)
+                    add(MetaStatItem(painterResource(R.drawable.ic_aspect_fit), "Resolution", "${video.width}×${video.height}"))
+            }
+            CoverPlayMetaStatRow(stats)
+            Spacer(Modifier.height(12.dp))
+
+            // Grouped detail rows (segmented M3E list)
+            val rows = listOf(
+                Triple(R.drawable.ic_description_custom, "Name", video.name),
+                Triple(R.drawable.ic_folder_custom, "Location", video.path),
+                Triple(R.drawable.ic_calendar_custom, "Date added", formatDate(video.dateAdded))
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                rows.forEachIndexed { i, (icon, label, value) ->
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(segmentedShape(i, rows.size, outer = 20.dp, inner = 6.dp))
+                            .background(p.containerHigh)
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            Modifier.size(36.dp).clip(CircleShape).background(ui.accent.copy(alpha = 0.16f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(painterResource(icon), null, tint = ui.accent, modifier = Modifier.size(18.dp))
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(label.uppercase(), style = MaterialTheme.typography.sectionOverline, color = p.textTertiary)
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                value,
+                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                color = p.textPrimary,
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        if (label == "Location") {
+                            Spacer(Modifier.width(8.dp))
+                            Box(
+                                Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .clickable {
+                                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                                        cm.setPrimaryClip(android.content.ClipData.newPlainText("Path", value))
+                                        android.widget.Toast.makeText(context, "Path copied", android.widget.Toast.LENGTH_SHORT).show()
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(painterResource(R.drawable.ic_copy_custom), "Copy path", tint = p.textSecondary, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    }
+                }
             }
         }
-        Spacer(Modifier.height(10.dp))
-        CoverPlayDialogDivider()
-        Column(Modifier.verticalScroll(rememberScrollState())) {
-            CoverPlayDialogInfoRow(painterResource(R.drawable.ic_description_custom), "Name", video.name)
-            CoverPlayDialogInfoRow(painterResource(R.drawable.ic_folder_custom), "Location", video.path)
-            CoverPlayDialogInfoRow(painterResource(R.drawable.ic_storage_custom), "Size", formatSize(video.size))
-            CoverPlayDialogInfoRow(painterResource(R.drawable.ic_stopwatch_custom), "Duration", formatDuration(video.duration))
-            if (video.width > 0 && video.height > 0)
-                CoverPlayDialogInfoRow(painterResource(R.drawable.ic_aspect_fit), "Resolution", "${video.width} × ${video.height}")
-            CoverPlayDialogInfoRow(painterResource(R.drawable.ic_calendar_custom), "Date added", formatDate(video.dateAdded), showDivider = false)
-        }
-        Spacer(Modifier.height(16.dp))
-        CoverPlayDialogButton("Close", onDismiss, Modifier.fillMaxWidth(), CoverPlayDialogButtonStyle.Secondary)
     }
 }
 

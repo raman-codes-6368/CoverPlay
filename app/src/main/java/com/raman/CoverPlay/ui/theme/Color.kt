@@ -55,17 +55,22 @@ fun parseHexColor(value: String): Int? {
 fun formatHexColor(color: Int): String = "#" + color.toString(16).padStart(6, '0').uppercase()
 
 object CoverPlayTokens {
+    /**
+     * Corner radii follow the Material 3 Expressive shape scale (4 / 8 / 12 / 16 / 20 / 28 / 32 / 48) so
+     * custom surfaces and stock Material components round the same way. CoverPlayShapes in Theme.kt is
+     * built from these same values.
+     */
     object Radius {
-        val badge = 6.dp
+        val badge = 8.dp
         val chip = 999.dp
-        val control = 14.dp
-        val input = 18.dp
-        val thumbnail = 14.dp
-        val icon = 12.dp
+        val control = 16.dp
+        val input = 16.dp
+        val thumbnail = 12.dp
+        val icon = 14.dp
         val compactCard = 16.dp
         val card = 20.dp
-        val largeCard = 24.dp
-        val hero = 24.dp
+        val largeCard = 28.dp
+        val hero = 28.dp
         val sheet = 28.dp
         val full = 999.dp
     }
@@ -165,7 +170,7 @@ object CoverPlayShapeTokens {
     val poster = RoundedCornerShape(CoverPlayTokens.Radius.thumbnail)
     val avatar = CircleShape
     val playerPanel = RoundedCornerShape(CoverPlayTokens.Radius.sheet)
-    val navItemShape = RoundedCornerShape(14.dp)
+    val navItemShape = RoundedCornerShape(16.dp)
 }
 
 object CoverPlaySpacingTokens {

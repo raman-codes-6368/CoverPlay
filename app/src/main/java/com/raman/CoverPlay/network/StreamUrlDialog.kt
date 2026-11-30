@@ -80,7 +80,12 @@ import kotlinx.coroutines.delay
 
 internal fun normalizeStreamUrl(raw: String): String {
     val t = raw.trim()
-    return if (t.contains("://")) t else "https://$t"
+    if (t.contains("://")) return t
+    // LAN servers (NAS, Plex, Jellyfin, a PC on the same Wi-Fi) almost never speak TLS; forcing https on them
+    // fails the handshake and shows up as a dead stream.
+    val host = LocalNetwork.hostOf(t)
+    val plain = LocalNetwork.isLocalHost(host) || LocalNetwork.isIpLiteral(host)
+    return (if (plain) "http://" else "https://") + t
 }
 
 @Composable

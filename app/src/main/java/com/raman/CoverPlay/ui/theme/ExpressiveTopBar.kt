@@ -44,10 +44,16 @@ import androidx.compose.ui.unit.dp
 import com.raman.CoverPlay.R
 import com.raman.CoverPlay.util.rememberCoverPlayHaptic
 
+import androidx.compose.foundation.border
+
 @Composable
 fun coverPlayTonalFill(): Color {
     val s = LocalAppUiSettings.current
-    return lerp(s.palette.containerHigh, s.accent, if (s.palette.isDark) 0.16f else 0.14f)
+    return if (s.palette.isDark) {
+        lerp(s.palette.containerHigh, s.accent, 0.18f)
+    } else {
+        s.palette.containerHighest
+    }
 }
 
 @Composable
@@ -61,22 +67,25 @@ fun CoverPlayTonalSurface(
     val haptic = rememberCoverPlayHaptic()
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
-    val shape = rememberCoverPlayMorphingShape(active = pressed || selected, restPercent = 50f, activePercent = 30f)
+    val shape = rememberCoverPlayMorphingShape(active = pressed || selected, restPercent = 50f, activePercent = 32f)
     val fill by animateColorAsState(
         targetValue = if (selected) s.accent else coverPlayTonalFill(),
         animationSpec = CoverPlaySprings.effects(),
         label = "tonalFill"
     )
     val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.94f else 1f,
+        targetValue = if (pressed) 0.92f else 1f,
         animationSpec = CoverPlaySprings.spatial(),
         label = "tonalScale"
     )
+    val outlineColor = if (s.palette.isDark) s.palette.outlineFaint else s.palette.outlineMedium.copy(alpha = 0.45f)
+
     Box(
         modifier = modifier
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(shape)
             .background(fill)
+            .border(1.dp, if (selected) s.accent else outlineColor, shape)
             .clickable(interactionSource = source, indication = null, role = Role.Button) { haptic(); onClick() },
         contentAlignment = Alignment.Center,
         content = content
@@ -120,12 +129,15 @@ fun CoverPlaySearchField(
 ) {
     val s = LocalAppUiSettings.current
     val p = s.palette
+    val outlineColor = if (p.isDark) p.outlineFaint else p.outlineMedium.copy(alpha = 0.45f)
+
     Row(
         modifier = modifier
             .fillMaxWidth()
             .height(42.dp)
             .clip(CircleShape)
             .background(coverPlayTonalFill())
+            .border(1.dp, outlineColor, CircleShape)
             .padding(start = 14.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

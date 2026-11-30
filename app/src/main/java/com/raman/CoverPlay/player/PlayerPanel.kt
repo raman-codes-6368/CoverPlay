@@ -16,6 +16,8 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -50,34 +52,65 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.raman.CoverPlay.R
 import com.raman.CoverPlay.components.CoverPlaySwitch
+import com.raman.CoverPlay.ui.theme.CoverPlayMotion
 import com.raman.CoverPlay.ui.theme.CoverPlayTokens
 import com.raman.CoverPlay.ui.theme.LocalAppUiSettings
 import com.raman.CoverPlay.ui.theme.onFill
+import com.raman.CoverPlay.ui.theme.rememberCoverPlayMorphingShape
 
 private object PlayerPanelStyle {
-    val surface get() = CoverPlayTokens.Palette.surface
+    // Material 3 sheet roles: sheet = surfaceContainerLow, cards = surfaceContainerHigh, chips/badges = Highest.
+    val surface get() = CoverPlayTokens.Palette.backgroundSecondary
     val card get() = CoverPlayTokens.Palette.elevated
     val raised get() = CoverPlayTokens.Palette.highest
     val hairline get() = CoverPlayTokens.Palette.border
     val textPrimary get() = CoverPlayTokens.Palette.textPrimary
     val textSecondary get() = CoverPlayTokens.Palette.textSecondary
     val textMuted get() = CoverPlayTokens.Palette.textMuted
-    val sheetRadius = 24.dp
-    val cardRadius = 16.dp
-    val rowRadius = 14.dp
+
+    // Shape scale (M3E): extra-large sheet corner, large card corner, medium row corner.
+    val sheetRadius = 28.dp
+    val cardRadius = 20.dp
+    val rowRadius = 16.dp
+
+    // One standard size for every player window, so audio / subtitles / speed / controls all feel the same.
+    // Portrait: a bottom sheet at 58% of the screen height. Landscape: a 340dp side sheet.
+    const val PORTRAIT_HEIGHT_FRACTION = 0.58f
+    const val PORTRAIT_MIN_HEIGHT_DP = 380f
+    const val PORTRAIT_MAX_HEIGHT_DP = 580f
+    val portraitMaxWidth = 560.dp
+    val landscapeWidth = 340.dp
 }
 
+/**
+ * Kept for source compatibility. Every player window now uses the same standard size, so this no longer
+ * changes anything.
+ */
+@Deprecated("All player panels share one standard size.")
+enum class PlayerPanelSize { Compact, Large }
+
+/**
+ * Player overlay sheet, one standard size for every window.
+ *
+ * Portrait: a bottom sheet (58% of the screen height, up to 560dp wide). Landscape: a 340dp side sheet.
+ * Content scrolls inside it. The header can be dragged down (portrait) or to the right (landscape) to dismiss.
+ */
+@Suppress("UNUSED_PARAMETER", "DEPRECATION")
 @Composable
 fun CoverPlayPlayerPanel(
     visible: Boolean,
@@ -85,6 +118,7 @@ fun CoverPlayPlayerPanel(
     title: String,
     subtitle: String? = null,
     scrollable: Boolean = true,
+    size: PlayerPanelSize = PlayerPanelSize.Compact,
     content: @Composable ColumnScope.() -> Unit
 ) {
     if (visible) {
@@ -93,48 +127,49 @@ fun CoverPlayPlayerPanel(
 
     AnimatedVisibility(
         visible = visible,
-        enter = fadeIn(tween(200)),
-        exit = fadeOut(tween(180))
+        enter = fadeIn(CoverPlayMotion.effects(200)),
+        exit = fadeOut(CoverPlayMotion.effects(160))
     ) {
-        Box(
-            modifier = Modifier.fillMaxSize()
-        ) {
+        Box(modifier = Modifier.fillMaxSize()) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.55f))
+                    .background(Color.Black.copy(alpha = 0.32f))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null
                     ) { onDismiss() }
             )
 
-            val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+            val config = LocalConfiguration.current
+            val isLandscape = config.orientation == Configuration.ORIENTATION_LANDSCAPE
+            val sheetHeight = (config.screenHeightDp * PlayerPanelStyle.PORTRAIT_HEIGHT_FRACTION)
+                .coerceIn(PlayerPanelStyle.PORTRAIT_MIN_HEIGHT_DP, PlayerPanelStyle.PORTRAIT_MAX_HEIGHT_DP)
+                .dp
 
             AnimatedVisibility(
                 visible = visible,
                 enter = if (isLandscape) {
-                    slideInHorizontally(animationSpec = tween(280, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(200))
+                    slideInHorizontally(animationSpec = CoverPlayMotion.spatialDefault()) { it } + fadeIn(CoverPlayMotion.effects(180))
                 } else {
-                    slideInVertically(animationSpec = tween(280, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(200))
+                    slideInVertically(animationSpec = CoverPlayMotion.spatialDefault()) { it } + fadeIn(CoverPlayMotion.effects(180))
                 },
                 exit = if (isLandscape) {
-                    slideOutHorizontally(animationSpec = tween(220, easing = FastOutSlowInEasing)) { it } + fadeOut(tween(180))
+                    slideOutHorizontally(animationSpec = CoverPlayMotion.exit(240)) { it } + fadeOut(CoverPlayMotion.effects(160))
                 } else {
-                    slideOutVertically(animationSpec = tween(220, easing = FastOutSlowInEasing)) { it } + fadeOut(tween(180))
+                    slideOutVertically(animationSpec = CoverPlayMotion.exit(240)) { it } + fadeOut(CoverPlayMotion.effects(160))
                 },
                 modifier = if (isLandscape) {
                     Modifier
                         .align(Alignment.CenterEnd)
                         .fillMaxHeight()
-                        .width(310.dp)
-                        .widthIn(max = 340.dp)
+                        .width(PlayerPanelStyle.landscapeWidth)
                 } else {
                     Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .fillMaxHeight(0.50f)
-                        .wrapContentHeight(Alignment.Bottom)
+                        .widthIn(max = PlayerPanelStyle.portraitMaxWidth)
+                        .height(sheetHeight)
                 }
             ) {
                 val panelShape = if (isLandscape) {
@@ -144,53 +179,84 @@ fun CoverPlayPlayerPanel(
                 }
 
                 Box(
-                    modifier = (if (isLandscape) Modifier.fillMaxSize() else Modifier.fillMaxWidth())
+                    modifier = Modifier
+                        .fillMaxSize()
+                        // Swallow taps on the sheet so they never fall through to the scrim.
+                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
                         .clip(panelShape)
                         .background(PlayerPanelStyle.surface)
                 ) {
                     Column(
-                        modifier = (if (isLandscape) Modifier.fillMaxSize() else Modifier.fillMaxWidth())
+                        modifier = Modifier
+                            .fillMaxSize()
                             .navigationBarsPadding()
-                            .padding(horizontal = 16.dp, vertical = 16.dp)
+                            .padding(horizontal = 16.dp)
+                            .padding(top = 8.dp, bottom = if (isLandscape) 6.dp else 10.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                                Text(
-                                    title,
-                                    style = MaterialTheme.typography.titleMedium.copy(
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 18.sp
-                                    ),
-                                    color = PlayerPanelStyle.textPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                if (!subtitle.isNullOrBlank()) {
-                                    Text(
-                                        subtitle,
-                                        style = MaterialTheme.typography.bodySmall.copy(
-                                            fontSize = 12.sp
-                                        ),
-                                        color = PlayerPanelStyle.textMuted,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.padding(top = 2.dp)
-                                    )
+                        // Header: drag handle + title + close. Dragging it dismisses the sheet.
+                        Column(
+                            modifier = Modifier.pointerInput(isLandscape) {
+                                var total = 0f
+                                if (isLandscape) {
+                                    detectHorizontalDragGestures(
+                                        onDragStart = { total = 0f },
+                                        onDragEnd = { if (total > 120f) onDismiss() },
+                                        onDragCancel = { total = 0f }
+                                    ) { change, dx -> total += dx; change.consume() }
+                                } else {
+                                    detectVerticalDragGestures(
+                                        onDragStart = { total = 0f },
+                                        onDragEnd = { if (total > 120f) onDismiss() },
+                                        onDragCancel = { total = 0f }
+                                    ) { change, dy -> total += dy; change.consume() }
                                 }
                             }
+                        ) {
+                            if (!isLandscape) {
+                                Box(
+                                    Modifier
+                                        .align(Alignment.CenterHorizontally)
+                                        .padding(bottom = 6.dp)
+                                        .size(width = 32.dp, height = 4.dp)
+                                        .clip(CircleShape)
+                                        .background(PlayerPanelStyle.textMuted.copy(alpha = 0.45f))
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(start = 4.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                                    Text(
+                                        title,
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        color = PlayerPanelStyle.textPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    if (!subtitle.isNullOrBlank()) {
+                                        Text(
+                                            subtitle,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = PlayerPanelStyle.textMuted,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.padding(top = 1.dp)
+                                        )
+                                    }
+                                }
 
-                            CoverPlayPlayerPanelCloseButton(onClick = onDismiss)
+                                CoverPlayPlayerPanelCloseButton(onClick = onDismiss)
+                            }
                         }
 
-                        Spacer(modifier = Modifier.height(12.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
 
                         Column(
                             modifier = Modifier
-                                .weight(1f, fill = isLandscape)
+                                .weight(1f)
+                                .fillMaxWidth()
                                 .then(if (scrollable) Modifier.verticalScroll(rememberScrollState()) else Modifier),
                             content = content
                         )
@@ -204,24 +270,37 @@ fun CoverPlayPlayerPanel(
 @Composable
 private fun CoverPlayPlayerPanelCloseButton(onClick: () -> Unit) {
     val haptic = LocalHapticFeedback.current
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(if (pressed) 0.88f else 1f, CoverPlayMotion.spatialFast(), label = "closeScale")
+    // Morphs from a circle to a rounded square while pressed (M3E icon-button behaviour).
+    val shape = rememberCoverPlayMorphingShape(active = pressed, restPercent = 50f, activePercent = 30f)
 
+    // 36dp tonal button inside a 44dp hit area.
     Box(
         Modifier
-            .size(32.dp)
-            .clip(CircleShape)
-            .background(PlayerPanelStyle.raised)
-            .clickable {
+            .size(44.dp)
+            .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClickLabel = "Close") {
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                 onClick()
             },
         contentAlignment = Alignment.Center
     ) {
-        Icon(
-            painterResource(R.drawable.ic_close_custom),
-            "Close",
-            tint = PlayerPanelStyle.textSecondary,
-            modifier = Modifier.size(14.dp)
-        )
+        Box(
+            Modifier
+                .size(36.dp)
+                .graphicsLayer { scaleX = scale; scaleY = scale }
+                .clip(shape)
+                .background(PlayerPanelStyle.raised),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                painterResource(R.drawable.ic_close_custom),
+                "Close",
+                tint = PlayerPanelStyle.textSecondary,
+                modifier = Modifier.size(16.dp)
+            )
+        }
     }
 }
 
@@ -230,21 +309,22 @@ fun CoverPlayPlayerPanelSection(
     title: String,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
+    Column(Modifier.fillMaxWidth().padding(top = 18.dp)) {
         Text(
             title.uppercase(),
-            color = PlayerPanelStyle.textMuted,
-            style = MaterialTheme.typography.labelSmall.copy(
-                fontWeight = FontWeight.SemiBold,
-                letterSpacing = 0.8.sp,
-                fontSize = 11.sp
-            ),
-            modifier = Modifier.padding(start = 6.dp, bottom = 6.dp)
+            color = LocalAppUiSettings.current.accent,
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp),
+            modifier = Modifier.padding(start = 8.dp, bottom = 10.dp)
         )
         content()
     }
 }
 
+/**
+ * A grouped list container. Rows inside are separated by [CoverPlayPlayerPanelDivider], which cuts a thin
+ * gap through the card, so a card reads as a stack of separate segments with large outer corners (the
+ * Material 3 Expressive segmented-list look).
+ */
 @Composable
 fun CoverPlayPlayerPanelCard(
     modifier: Modifier = Modifier,
@@ -261,14 +341,14 @@ fun CoverPlayPlayerPanelCard(
     )
 }
 
+/** A 2dp gap in the sheet colour: it splits a [CoverPlayPlayerPanelCard] into segments. */
 @Composable
 fun CoverPlayPlayerPanelDivider() {
     Box(
         Modifier
             .fillMaxWidth()
-            .padding(start = 60.dp, end = 16.dp)
-            .height(1.dp)
-            .background(PlayerPanelStyle.hairline.copy(alpha = 0.7f))
+            .height(2.dp)
+            .background(PlayerPanelStyle.surface)
     )
 }
 
@@ -321,29 +401,14 @@ fun CoverPlayPlayerPanelChip(
 }
 
 @Composable
-private fun CoverPlayPlayerPanelIconTile(icon: Painter, active: Boolean) {
+private fun CoverPlayPlayerPanelIconTile(icon: Painter, @Suppress("UNUSED_PARAMETER") active: Boolean) {
     val accent = LocalAppUiSettings.current.accent
-
-    val fill by animateColorAsState(
-        targetValue = if (active) accent.copy(alpha = 0.18f) else PlayerPanelStyle.raised,
-        animationSpec = tween(180),
-        label = "tileFill"
-    )
-
-    val tint by animateColorAsState(
-        targetValue = if (active) accent else PlayerPanelStyle.textSecondary,
-        animationSpec = tween(180),
-        label = "tileTint"
-    )
-
-    Box(
-        Modifier
-            .size(32.dp)
-            .clip(CircleShape)
-            .background(fill),
-        contentAlignment = Alignment.Center
+    com.raman.CoverPlay.ui.theme.CoverPlayShapeBadge(
+        shape = com.raman.CoverPlay.ui.theme.CoverPlayMaterialShapes.cookie9(),
+        size = 38.dp,
+        container = accent.copy(alpha = 0.22f)
     ) {
-        Icon(icon, null, tint = tint, modifier = Modifier.size(16.dp))
+        Icon(icon, null, tint = accent, modifier = Modifier.size(18.dp))
     }
 }
 
@@ -379,7 +444,7 @@ private fun CoverPlayPlayerPanelRow(
                 onClick()
             }
             .heightIn(min = 48.dp)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+            .padding(horizontal = 14.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -471,6 +536,11 @@ fun CoverPlayPlayerPanelToggleRow(
     }
 }
 
+/**
+ * Single-choice row for track pickers. The selected row turns into an accent-tinted pill and shows a filled
+ * check; unselected rows are quieter rounded rectangles with an empty ring. The shape morph and the tint are
+ * both animated, and the state is also carried by the check icon, never by colour alone.
+ */
 @Composable
 fun CoverPlayPlayerPanelOptionRow(
     title: String,
@@ -480,29 +550,33 @@ fun CoverPlayPlayerPanelOptionRow(
 ) {
     val accent = LocalAppUiSettings.current.accent
     val haptic = LocalHapticFeedback.current
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(if (pressed) 0.98f else 1f, CoverPlayMotion.spatialFast(), label = "optScale")
 
     val fill by animateColorAsState(
-        targetValue = if (selected) accent.copy(alpha = 0.22f) else PlayerPanelStyle.card,
+        targetValue = if (selected) lerp(PlayerPanelStyle.card, accent, 0.22f) else PlayerPanelStyle.card,
         animationSpec = tween(180),
         label = "optFill"
     )
-
-    val shape = RoundedCornerShape(PlayerPanelStyle.rowRadius)
+    val shape = rememberCoverPlayMorphingShape(active = selected, restPercent = 30f, activePercent = 50f)
 
     Row(
         Modifier
             .fillMaxWidth()
+            .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(shape)
             .background(fill)
             .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null
+                interactionSource = interaction,
+                indication = null,
+                role = Role.RadioButton
             ) {
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                 onClick()
             }
             .heightIn(min = 52.dp)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(start = 18.dp, end = 14.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -522,6 +596,7 @@ fun CoverPlayPlayerPanelOptionRow(
                     subtitle,
                     color = PlayerPanelStyle.textMuted,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.bodySmall.copy(
                         fontSize = 12.sp,
                         lineHeight = 15.sp
@@ -533,7 +608,7 @@ fun CoverPlayPlayerPanelOptionRow(
         if (selected) {
             Box(
                 Modifier
-                    .size(20.dp)
+                    .size(24.dp)
                     .clip(CircleShape)
                     .background(accent),
                 contentAlignment = Alignment.Center
@@ -542,14 +617,14 @@ fun CoverPlayPlayerPanelOptionRow(
                     painterResource(R.drawable.ic_check_custom),
                     null,
                     tint = accent.onFill(),
-                    modifier = Modifier.size(12.dp)
+                    modifier = Modifier.size(14.dp)
                 )
             }
         } else {
             Box(
                 Modifier
-                    .size(20.dp)
-                    .border(1.5.dp, PlayerPanelStyle.hairline, CircleShape)
+                    .size(24.dp)
+                    .border(1.5.dp, PlayerPanelStyle.textMuted.copy(alpha = 0.55f), CircleShape)
             )
         }
     }

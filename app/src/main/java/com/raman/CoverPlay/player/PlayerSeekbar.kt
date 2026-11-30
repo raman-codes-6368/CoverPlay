@@ -4,6 +4,8 @@ import android.content.Context
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.view.TextureView
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -24,20 +26,29 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -51,9 +62,11 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
 import com.raman.CoverPlay.formatDuration
+import com.raman.CoverPlay.ui.theme.CoverPlayMaterialShapes
 import com.raman.CoverPlay.ui.theme.LocalAppUiSettings
 import com.raman.CoverPlay.ui.theme.SeekbarStyle
 import com.raman.CoverPlay.ui.theme.SeekbarThumb
+import com.raman.CoverPlay.ui.theme.onFill
 import com.raman.CoverPlay.util.rememberCoverPlayHaptic
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
@@ -205,6 +218,50 @@ object ChapterReader {
     }
 }
 
+private val SeekbarHeight = 44.dp
+
+/** Half the widest the handle ever gets (while dragging). The handle's travel is inset by this much so it never pokes out of the bar. */
+private fun handleInset(thumb: SeekbarThumb) = when (thumb) {
+    SeekbarThumb.CIRCLE -> 9.dp
+    SeekbarThumb.BAR -> 4.dp
+    SeekbarThumb.DIAMOND, SeekbarThumb.COOKIE -> 10.dp
+}
+
+/** Filled track segment with independent radii for its left and right ends (large outside, small next to the handle). */
+private fun DrawScope.drawTrackSegment(color: Color, left: Float, right: Float, top: Float, h: Float, leftR: Float, rightR: Float) {
+    val w = right - left
+    if (w <= 0.5f) return
+    val maxR = minOf(h / 2f, w / 2f)
+    val lr = CornerRadius(minOf(leftR, maxR))
+    val rr = CornerRadius(minOf(rightR, maxR))
+    val path = Path().apply { addRoundRect(RoundRect(left, top, right, top + h, lr, rr, rr, lr)) }
+    drawPath(path, color)
+}
+
+private fun buildWave(x0: Float, x1: Float, step: Float, y: (Float) -> Float): Path {
+    val path = Path()
+    var x = x0
+    path.moveTo(x, y(x))
+    if (x1 <= x0) { path.lineTo(x, y(x)); return path }
+    while (x < x1) {
+        x = minOf(x + step, x1)
+        path.lineTo(x, y(x))
+    }
+    return path
+}
+
+/**
+ * Material 3 Expressive seekbar.
+ *
+ * - The track is split around the handle with a gap on both sides: a thick active segment, then the handle,
+ *   then the inactive segment. Segment ends next to the handle are tight, the outer ends fully round, and a
+ *   stop-indicator dot marks the end of the inactive segment.
+ * - The handle follows the "Handle" setting in every track style (Circle, Bar, Diamond, Cookie). It never
+ *   leaves the bar: its travel is inset by its own half-width.
+ * - Grabbing the handle drags it without a jump; touching the track elsewhere seeks to that point and keeps
+ *   dragging. While scrubbing the handle swells, the track thickens and a preview (or a time bubble) rides above it.
+ * - Playback position is eased between the player's 200ms ticks so the handle glides instead of stepping.
+ */
 @OptIn(UnstableApi::class)
 @Composable
 fun CoverPlaySeekbar(
@@ -226,35 +283,58 @@ fun CoverPlaySeekbar(
     val accent = settings.accent
     val ink = if (onSurface) settings.palette.textPrimary else Color.White
     val haptic = rememberCoverPlayHaptic(HapticFeedbackType.TextHandleMove)
+    val density = androidx.compose.ui.platform.LocalDensity.current
+
+    val seekStyle = settings.seekbarStyle
+    val seekThumb = settings.seekbarThumb
+    val handleShape: Shape? = when (seekThumb) {
+        SeekbarThumb.COOKIE -> CoverPlayMaterialShapes.cookie9()
+        SeekbarThumb.DIAMOND -> CoverPlayMaterialShapes.diamond()
+        else -> null
+    }
 
     var isDragging by remember { mutableStateOf(false) }
-    var trackWidthPx by remember { mutableIntStateOf(1) }
+    var widthPx by remember { mutableIntStateOf(1) }
     var dragFraction by remember { mutableFloatStateOf(0f) }
 
     val playFraction = if (duration > 0) (position.toFloat() / duration.toFloat()).coerceIn(0f, 1f) else 0f
-    val fraction = if (isDragging) dragFraction else playFraction
     val bufferedFraction = if (duration > 0) (bufferedPosition.toFloat() / duration.toFloat()).coerceIn(0f, 1f) else 0f
+    val fraction = if (isDragging) dragFraction else playFraction
     val marks = remember(chapters, duration) { chapters.filter { it.startMs > 0L && it.startMs < duration } }
 
-    val seekStyle = settings.seekbarStyle
-    val seekThumb = if (seekStyle == SeekbarStyle.SQUIGGLY) SeekbarThumb.BAR else settings.seekbarThumb
+    // The player reports its position every ~200ms. Ease between reports so the handle glides; while
+    // scrubbing, follow the finger exactly (snap) so letting go never snaps backwards.
+    val smoothFraction = remember { Animatable(playFraction) }
+    LaunchedEffect(playFraction, isDragging) {
+        if (isDragging) smoothFraction.snapTo(playFraction)
+        else smoothFraction.animateTo(playFraction, tween(if (isPlaying) 240 else 140, easing = LinearEasing))
+    }
+
+    val hpPx = with(density) { handleInset(seekThumb).toPx() }
+    val hpState by rememberUpdatedState(hpPx)
+    val curOnValueChange by rememberUpdatedState(onValueChange)
+    val curOnValueChangeFinished by rememberUpdatedState(onValueChangeFinished)
+    val curOnSeek by rememberUpdatedState(onSeek)
+    val curOnDragStart by rememberUpdatedState(onDragStart)
+    val curOnDragEnd by rememberUpdatedState(onDragEnd)
+
     val trackHeight by animateDpAsState(
-        if (seekStyle == SeekbarStyle.THICK) (if (isDragging) 16.dp else 12.dp)
-        else if (seekStyle == SeekbarStyle.SQUIGGLY) (if (isDragging) 4.dp else 5.dp)
-        else if (isDragging) 6.dp else 4.dp,
+        when (seekStyle) {
+            SeekbarStyle.THICK -> if (isDragging) 8.dp else 6.dp
+            SeekbarStyle.SQUIGGLY -> if (isDragging) 4.dp else 4.dp
+            SeekbarStyle.DOTTED -> 4.dp
+            else -> if (isDragging) 6.dp else 4.dp
+        },
         spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium), label = "trackH"
-    )
-    val thumbSize by animateDpAsState(
-        if (isDragging) 18.dp else 12.dp,
-        spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMedium), label = "thumb"
     )
     val dragAnim = animateFloatAsState(
         if (isDragging) 1f else 0f,
-        spring(dampingRatio = 0.6f, stiffness = 380f), label = "drag"
+        spring(dampingRatio = 0.62f, stiffness = 420f), label = "drag"
     )
 
+    val wavyTrack = seekStyle == SeekbarStyle.WAVY || seekStyle == SeekbarStyle.SQUIGGLY
     val waveAmp by animateFloatAsState(
-        targetValue = if (isPlaying && !isDragging && (seekStyle == SeekbarStyle.WAVY || seekStyle == SeekbarStyle.SQUIGGLY)) 1f else 0f,
+        targetValue = if (isPlaying && !isDragging && wavyTrack) 1f else 0f,
         animationSpec = spring(dampingRatio = 0.7f, stiffness = 140f), label = "waveAmp"
     )
     val wavePhase = remember { mutableFloatStateOf(0f) }
@@ -283,177 +363,187 @@ fun CoverPlaySeekbar(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(40.dp)
-            .onSizeChanged { trackWidthPx = it.width }
+            .height(SeekbarHeight)
+            .onSizeChanged { widthPx = it.width }
+            .semantics {
+                contentDescription = "Seek bar"
+                progressBarRangeInfo = ProgressBarRangeInfo(fraction, 0f..1f)
+            }
             .pointerInput(duration) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
+                    if (duration <= 0L) return@awaitEachGesture
                     down.consume()
-                    isDragging = true
-                    onDragStart()
-                    val w = trackWidthPx.coerceAtLeast(1)
-                    dragFraction = (down.position.x / w).coerceIn(0f, 1f)
-                    onValueChange(dragFraction * duration)
-                    onSeek((dragFraction * duration).toLong())
 
+                    val w = widthPx.coerceAtLeast(1)
+                    val hp = hpState
+                    val travel = (w - 2f * hp).coerceAtLeast(1f)
+                    val shown = if (isDragging) dragFraction else smoothFraction.value
+                    val handleX = hp + shown * travel
+                    // Grab the handle itself: keep the finger's offset so nothing jumps.
+                    // Touch anywhere else: seek there and carry on dragging from that point.
+                    val grabOffset = if (abs(down.position.x - handleX) <= 28.dp.toPx()) down.position.x - handleX else 0f
+                    fun fractionAt(x: Float) = ((x - grabOffset - hp) / travel).coerceIn(0f, 1f)
+
+                    isDragging = true
+                    curOnDragStart()
+                    dragFraction = fractionAt(down.position.x)
                     var lastSeekMs = (dragFraction * duration).toLong()
-                    do {
+                    curOnValueChange(lastSeekMs.toFloat())
+                    curOnSeek(lastSeekMs)
+
+                    var finished = false
+                    while (!finished) {
                         val event = awaitPointerEvent()
-                        val change = event.changes.firstOrNull() ?: break
+                        val change = event.changes.firstOrNull { it.id == down.id }
+                        if (change == null) break
                         change.consume()
-                        val f = (change.position.x / w).coerceIn(0f, 1f)
+                        val f = fractionAt(change.position.x)
                         dragFraction = f
                         val ms = (f * duration).toLong()
-                        onValueChange(ms.toFloat())
-                        if (change.pressed) {
-                            if (abs(ms - lastSeekMs) > 40L) { onSeek(ms); lastSeekMs = ms }
-                        } else {
-                            onSeek(ms)
-                            onValueChangeFinished()
-                            break
+                        curOnValueChange(ms.toFloat())
+                        if (!change.pressed) {
+                            curOnSeek(ms)
+                            finished = true
+                        } else if (abs(ms - lastSeekMs) > 40L) {
+                            curOnSeek(ms)
+                            lastSeekMs = ms
                         }
-                    } while (true)
-
+                    }
+                    // Commit the scrub whether the finger lifted or the gesture was cancelled.
+                    curOnValueChangeFinished()
                     isDragging = false
-                    onDragEnd()
+                    curOnDragEnd()
                 }
             },
         contentAlignment = Alignment.Center
     ) {
-        Canvas(Modifier.fillMaxWidth().height(40.dp)) {
-            val trackH = trackHeight.toPx()
+        Canvas(Modifier.fillMaxWidth().height(SeekbarHeight)) {
             val totalW = size.width
             val cy = size.height / 2f
-            val top = cy - trackH / 2f
-            val rail = if (seekStyle == SeekbarStyle.THICK) CornerRadius(trackH * 0.34f, trackH * 0.34f) else CornerRadius(trackH / 2f, trackH / 2f)
+            val hp = hpState
+            val travel = (totalW - 2f * hp).coerceAtLeast(1f)
             val drag = dragAnim.value
-            val activeW = (totalW * fraction).coerceIn(0f, totalW)
-            val centre = Offset(activeW, cy)
+            val shownFraction = if (isDragging) dragFraction else smoothFraction.value
+            val hx = hp + shownFraction * travel
+            val trackH = trackHeight.toPx()
+            val top = cy - trackH / 2f
+            val capR = trackH / 2f
+            val outerR = if (seekStyle == SeekbarStyle.THICK) trackH * 0.34f else capR
+            val innerR = minOf(2.dp.toPx() + 1.dp.toPx() * drag, outerR)
 
-            if (seekStyle == SeekbarStyle.DOTTED) {
-                val dr = (2.2f + 0.8f * drag).dp.toPx()
-                val step = 11.dp.toPx()
-                var dx = dr
-                while (dx <= totalW - dr + 0.5f) {
-                    val c = when {
-                        dx <= activeW -> accent
-                        dx <= totalW * bufferedFraction -> ink.copy(alpha = 0.40f)
-                        else -> ink.copy(alpha = 0.22f)
-                    }
-                    drawCircle(c, dr, Offset(dx, cy))
-                    dx += step
-                }
-            } else if (seekStyle == SeekbarStyle.SQUIGGLY) {
-                val waveLen = 32.dp.toPx()
-                val amp = waveAmp * 2.6.dp.toPx()
-                val fade = waveLen * 1.5f
-                val shift = wavePhase.floatValue / (2f * PI.toFloat()) * waveLen
-                val capR = trackH / 2f
-                fun yAt(x: Float): Float {
-                    val coeff = ((activeW + fade / 2f - x) / fade).coerceIn(0f, 1f)
-                    return cy + amp * coeff * sin(2f * PI.toFloat() * (x + shift) / waveLen)
-                }
-                val wave = Path()
-                var wx = capR
-                val endX = (totalW - capR).coerceAtLeast(capR)
-                wave.moveTo(wx, yAt(wx))
-                while (wx < endX) {
-                    wx = minOf(wx + 2.dp.toPx(), endX)
-                    wave.lineTo(wx, yAt(wx))
-                }
-                val squiggle = Stroke(width = trackH, cap = StrokeCap.Round, join = StrokeJoin.Round)
-                val clipH = amp + trackH + 2.dp.toPx()
-                clipRect(left = 0f, top = cy - clipH, right = activeW, bottom = cy + clipH) {
-                    drawPath(wave, accent, style = squiggle)
-                }
-                clipRect(left = activeW, top = cy - clipH, right = totalW, bottom = cy + clipH) {
-                    drawPath(wave, accent.copy(alpha = 0.30f), style = squiggle)
-                }
-            } else {
-                val wavy = seekStyle == SeekbarStyle.WAVY
-                val gapPx = if (wavy) trackH * 0.9f else 0f
-                val grooveStart = if (wavy) (activeW + gapPx).coerceAtMost(totalW) else 0f
-                if (totalW - grooveStart > 0.5f) {
-                    drawRoundRect(ink.copy(alpha = 0.22f), Offset(grooveStart, top), Size(totalW - grooveStart, trackH), rail)
-                    if (bufferedFraction > fraction) {
-                        val bx = maxOf(grooveStart, 0f)
-                        val bw = totalW * bufferedFraction - bx
-                        if (bw > 0.5f) drawRoundRect(ink.copy(alpha = 0.30f), Offset(bx, top), Size(bw, trackH), rail)
+            // Handle geometry (half extent along the track) decides how wide the gap around it is.
+            val barW = (4f - 1.5f * drag).dp.toPx()
+            val barH = (28f + 4f * drag).dp.toPx()
+            val circleR = (6f + 2f * drag).dp.toPx()
+            val shapeS = (16f + 4f * drag).dp.toPx()
+            val halfExtent = when (seekThumb) {
+                SeekbarThumb.CIRCLE -> circleR
+                SeekbarThumb.BAR -> barW / 2f
+                SeekbarThumb.DIAMOND, SeekbarThumb.COOKIE -> shapeS / 2f
+            }
+            val gap = halfExtent + 5.dp.toPx()
+            val activeEnd = hx - gap
+            val inactiveStart = hx + gap
+            val inactiveColor = ink.copy(alpha = 0.24f)
+            val bufferedColor = ink.copy(alpha = 0.38f)
+            val bufferedX = hp + bufferedFraction * travel
+
+            when (seekStyle) {
+                SeekbarStyle.DOTTED -> {
+                    val dr = (2.4f + 0.8f * drag).dp.toPx()
+                    val step = 11.dp.toPx()
+                    var dx = dr
+                    while (dx <= totalW - dr + 0.5f) {
+                        if (abs(dx - hx) >= gap) {
+                            val c = when {
+                                dx < hx -> accent
+                                dx <= bufferedX -> bufferedColor
+                                else -> inactiveColor
+                            }
+                            drawCircle(c, dr, Offset(dx, cy))
+                        }
+                        dx += step
                     }
                 }
-                val ampPx = waveAmp * 2.6.dp.toPx()
-                if (activeW > 0.5f && ampPx > 0.15f) {
-                    val startX = trackH / 2f
-                    val endX = (activeW - trackH / 2f).coerceAtLeast(startX)
-                    val k = 2f * PI.toFloat() / 30.dp.toPx()
-                    val taper = 22.dp.toPx()
-                    val ph = wavePhase.floatValue
-                    fun yAt(x: Float): Float {
-                        val edge = minOf((x - startX) / taper, (endX - x) / taper).coerceIn(0f, 1f)
-                        return cy + ampPx * edge * sin(k * x - ph)
+
+                SeekbarStyle.SQUIGGLY, SeekbarStyle.WAVY -> {
+                    val squiggly = seekStyle == SeekbarStyle.SQUIGGLY
+                    val waveLen = (if (squiggly) 32f else 30f).dp.toPx()
+                    val k = 2f * PI.toFloat() / waveLen
+                    val ampPx = waveAmp * 2.6.dp.toPx()
+                    val phase = wavePhase.floatValue
+                    val taper = 18.dp.toPx()
+                    val fade = waveLen * 1.5f
+                    val step = 2.dp.toPx()
+                    val stroke = Stroke(width = trackH, cap = StrokeCap.Round, join = StrokeJoin.Round)
+
+                    // Active wave: eases to a flat line where it meets the gap.
+                    val a0 = capR
+                    val a1 = activeEnd - capR
+                    if (a1 >= a0) {
+                        val wave = buildWave(a0, a1, step) { x ->
+                            val edge = minOf((x - a0) / taper, (a1 - x) / taper).coerceIn(0f, 1f)
+                            cy + ampPx * edge * sin(k * x - phase)
+                        }
+                        drawPath(wave, accent, style = stroke)
                     }
-                    val wave = Path()
-                    var wx = startX
-                    wave.moveTo(wx, yAt(wx))
-                    while (wx < endX) {
-                        wx = minOf(wx + 2.dp.toPx(), endX)
-                        wave.lineTo(wx, yAt(wx))
+
+                    // Inactive part: a flat groove for Wavy, a fading ripple for Squiggly.
+                    val i0 = inactiveStart + capR
+                    val i1 = totalW - capR
+                    if (i1 >= i0) {
+                        if (squiggly) {
+                            val wave = buildWave(i0, i1, step) { x ->
+                                val coeff = ((hx + fade / 2f - x) / fade).coerceIn(0f, 1f)
+                                cy + ampPx * coeff * sin(k * x - phase)
+                            }
+                            drawPath(wave, accent.copy(alpha = 0.32f), style = stroke)
+                        } else {
+                            drawTrackSegment(inactiveColor, inactiveStart, totalW, top, trackH, innerR, outerR)
+                            if (bufferedX > inactiveStart) {
+                                drawTrackSegment(bufferedColor, inactiveStart, bufferedX, top, trackH, innerR, outerR)
+                            }
+                        }
                     }
-                    drawPath(
-                        path = wave,
-                        color = accent,
-                        style = Stroke(width = trackH, cap = StrokeCap.Round, join = StrokeJoin.Round)
-                    )
-                } else if (activeW > 0.5f) {
-                    if (seekStyle != SeekbarStyle.WAVY) drawRoundRect(
-                        accent.copy(alpha = 0.14f),
-                        Offset(0f, top - 1.dp.toPx()), Size(activeW, trackH + 2.dp.toPx()),
-                        CornerRadius((trackH + 2.dp.toPx()) / 2f)
-                    )
-                    if (drag > 0.01f && seekStyle != SeekbarStyle.WAVY) {
-                        drawRoundRect(
-                            accent.copy(alpha = 0.22f * drag),
-                            Offset(0f, top - 1.5.dp.toPx() * drag), Size(activeW, trackH + 3.dp.toPx() * drag),
-                            CornerRadius((trackH + 3.dp.toPx() * drag) / 2f)
-                        )
+                }
+
+                else -> {
+                    drawTrackSegment(accent, 0f, activeEnd, top, trackH, outerR, innerR)
+                    drawTrackSegment(inactiveColor, inactiveStart, totalW, top, trackH, innerR, outerR)
+                    if (bufferedX > inactiveStart) {
+                        drawTrackSegment(bufferedColor, inactiveStart, bufferedX, top, trackH, innerR, outerR)
                     }
-                    drawRoundRect(
-                        color = accent,
-                        topLeft = Offset(0f, top), size = Size(activeW, trackH), cornerRadius = rail
-                    )
                 }
             }
+
+            // Chapter marks.
             marks.forEachIndexed { i, ch ->
-                val x = totalW * (ch.startMs.toFloat() / duration.toFloat())
+                val x = hp + travel * (ch.startMs.toFloat() / duration.toFloat())
+                if (abs(x - hx) < gap) return@forEachIndexed
                 val near = drag > 0.01f && i == chapterIdx
                 val r = (1.8f + 0.8f * drag + if (near) 1.2f * drag else 0f).dp.toPx()
                 drawCircle(Color.Black.copy(alpha = 0.35f), r + 1.dp.toPx(), Offset(x, cy))
-                drawCircle(if (near) accent else ink.copy(alpha = if (x <= activeW) 1f else 0.85f), r, Offset(x, cy))
+                drawCircle(if (near) accent else ink.copy(alpha = if (x <= hx) 1f else 0.85f), r, Offset(x, cy))
             }
-            val tr = thumbSize.toPx() / 2f
+
+            // Minimal M3E handle: a flat accent shape, no glow, no ring, no drop shadow.
             when (seekThumb) {
-                SeekbarThumb.CIRCLE -> {
-                    val haloR = tr * (1.8f + 0.35f * drag)
-                    drawCircle(accent.copy(alpha = 0.16f + 0.10f * drag), haloR, centre)
-                    drawCircle(Color.Black.copy(alpha = 0.30f), tr + 1.dp.toPx(), centre)
-                    drawCircle(Color.White, tr, centre)
-                    drawCircle(accent, tr * (0.42f - 0.12f * drag), centre)
-                    if (drag > 0.01f) drawCircle(accent.copy(alpha = drag), tr - 0.75.dp.toPx(), centre, style = Stroke(1.5.dp.toPx()))
-                }
-                SeekbarThumb.BAR -> {
-                    val bw = (4f + 2f * drag).dp.toPx()
-                    val bh = (24f + 8f * drag).dp.toPx()
-                    val bs = Size(bw, bh)
-                    val bt = Offset(centre.x - bw / 2f, cy - bh / 2f)
-                    drawRoundRect(Color.Black.copy(alpha = 0.30f), bt - Offset(1.dp.toPx(), 1.dp.toPx()), Size(bw + 2.dp.toPx(), bh + 2.dp.toPx()), CornerRadius(bw))
-                    drawRoundRect(if (seekStyle == SeekbarStyle.SQUIGGLY) accent else ink, bt, bs, CornerRadius(bw / 2f))
-                }
-                SeekbarThumb.DIAMOND -> {
-                    val ds = tr * (1.55f + 0.25f * drag)
-                    rotate(45f, centre) {
-                        drawRoundRect(Color.Black.copy(alpha = 0.30f), Offset(centre.x - ds / 2f - 1.dp.toPx(), cy - ds / 2f - 1.dp.toPx()), Size(ds + 2.dp.toPx(), ds + 2.dp.toPx()), CornerRadius(ds * 0.30f))
-                        drawRoundRect(Color.White, Offset(centre.x - ds / 2f, cy - ds / 2f), Size(ds, ds), CornerRadius(ds * 0.28f))
-                        drawRoundRect(accent, Offset(centre.x - ds * 0.18f, cy - ds * 0.18f), Size(ds * 0.36f, ds * 0.36f), CornerRadius(ds * 0.10f))
+                SeekbarThumb.CIRCLE -> drawCircle(accent, circleR, Offset(hx, cy))
+                SeekbarThumb.BAR -> drawRoundRect(
+                    accent,
+                    Offset(hx - barW / 2f, cy - barH / 2f),
+                    Size(barW, barH),
+                    CornerRadius(barW / 2f)
+                )
+                SeekbarThumb.DIAMOND, SeekbarThumb.COOKIE -> {
+                    if (handleShape != null) {
+                        val outline = handleShape.createOutline(Size(shapeS, shapeS), layoutDirection, this)
+                        val roll = hx / (shapeS / 2f) * (180f / PI.toFloat())
+                        val pivot = Offset(shapeS / 2f, shapeS / 2f)
+                        translate(left = hx - shapeS / 2f, top = cy - shapeS / 2f) {
+                            rotate(roll, pivot) { drawOutline(outline, accent) }
+                        }
                     }
                 }
             }
@@ -461,20 +551,22 @@ fun CoverPlaySeekbar(
 
         val previewAlpha by animateFloatAsState(if (isDragging) 1f else 0f, tween(180), label = "pvA")
         val previewY by animateDpAsState(
-            if (isDragging) (-36).dp else (-28).dp,
+            if (isDragging) -(SeekbarHeight + 6.dp) else -(SeekbarHeight - 2.dp),
             spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow), label = "pvY"
         )
-        if (previewAlpha > 0.01f && videoUri != null) {
-            val cardW = 112.dp
-            val cardH = 63.dp
-            val cardShape = RoundedCornerShape(16.dp)
+        if (previewAlpha > 0.01f) {
+            val cardW = if (videoUri != null) 112.dp else 60.dp
+            val cardH = if (videoUri != null) 63.dp else 30.dp
+            val cardShape = RoundedCornerShape(if (videoUri != null) 20.dp else 15.dp)
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .offset {
+                        val travel = (widthPx - 2f * hpState).coerceAtLeast(1f)
+                        val cx = hpState + fraction * travel
                         IntOffset(
-                            x = (trackWidthPx * fraction - cardW.toPx() / 2f).toInt()
-                                .coerceIn(0, (trackWidthPx - cardW.toPx()).toInt().coerceAtLeast(0)),
+                            x = (cx - cardW.toPx() / 2f).toInt()
+                                .coerceIn(0, (widthPx - cardW.toPx()).toInt().coerceAtLeast(0)),
                             y = previewY.roundToPx()
                         )
                     }
@@ -486,37 +578,54 @@ fun CoverPlaySeekbar(
                     }
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(
-                        modifier = Modifier
-                            .size(cardW, cardH)
-                            .clip(cardShape)
-                            .background(Color.Black)
-                    ) {
-                        CoverPlaySeekPreviewFrame(videoUri, targetMs, cardW, cardH)
+                    if (videoUri != null) {
                         Box(
-                            Modifier.fillMaxWidth().height(cardH / 2).align(Alignment.BottomCenter)
-                                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.65f))))
-                        )
-                        Text(
-                            formatDuration(targetMs),
-                            color = Color.White,
-                            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp),
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum")
-                        )
+                            modifier = Modifier
+                                .size(cardW, cardH)
+                                .clip(cardShape)
+                                .background(Color.Black)
+                        ) {
+                            CoverPlaySeekPreviewFrame(videoUri, targetMs, cardW, cardH)
+                            Box(
+                                Modifier.fillMaxWidth().height(cardH / 2).align(Alignment.BottomCenter)
+                                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.65f))))
+                            )
+                            Text(
+                                formatDuration(targetMs),
+                                color = Color.White,
+                                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 4.dp),
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum")
+                            )
+                        }
+                    } else {
+                        // No video to preview (e.g. the settings demo): an M3E value indicator bubble instead.
+                        Box(
+                            modifier = Modifier
+                                .size(cardW, cardH)
+                                .clip(cardShape)
+                                .background(accent),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                formatDuration(targetMs),
+                                color = accent.onFill(),
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum")
+                            )
+                        }
                     }
                     if (chapterTitle != null) {
                         Spacer(Modifier.height(4.dp))
                         Text(
                             chapterTitle,
-                            color = accent,
+                            color = accent.onFill(),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.labelSmall,
                             modifier = Modifier
                                 .widthIn(max = cardW + 40.dp)
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(Color.Black.copy(alpha = 0.55f))
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(accent)
+                                .padding(horizontal = 8.dp, vertical = 2.dp)
                         )
                     }
                 }

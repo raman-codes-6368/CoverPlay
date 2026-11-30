@@ -185,6 +185,48 @@ fun Modifier.glassBlur(radius: Dp, tint: Color): Modifier {
     }
 }
 
+/**
+ * Plain backdrop blur for solid, tonal Material 3 surfaces (the bottom bar).
+ *
+ * Unlike [glassBlur] there is no film grain, so the result reads as "a tonal container sitting on blurred
+ * content" instead of frosted glass. [tint] is the container colour at the user's chosen opacity.
+ */
+@OptIn(ExperimentalHazeApi::class)
+@Composable
+fun Modifier.surfaceBlur(radius: Dp, tint: Color): Modifier {
+    val haze = LocalGlassHaze.current
+    val backdrop = LocalGlassBackdrop.current
+    val p = LocalAppUiSettings.current.palette
+    return when {
+        haze != null -> {
+            val ready = GlassWarmup.ready
+            val cover by androidx.compose.animation.core.animateFloatAsState(
+                if (ready) 0f else 1f,
+                androidx.compose.animation.core.tween(500),
+                label = "surfaceWarm"
+            )
+            this
+                .then(
+                    if (ready) Modifier.hazeEffect(
+                        state = haze,
+                        style = HazeStyle(
+                            backgroundColor = p.bg,
+                            tint = HazeTint(tint),
+                            blurRadius = radius,
+                            noiseFactor = 0f,
+                            fallbackTint = HazeTint(tint.copy(alpha = maxOf(tint.alpha, 0.94f)))
+                        )
+                    ) {
+                        inputScale = HazeInputScale.Fixed(0.33f)
+                    } else Modifier
+                )
+                .then(if (cover > 0.01f) Modifier.background(tint.copy(alpha = maxOf(tint.alpha, 0.94f) * cover)) else Modifier)
+        }
+        backdrop != null -> this.backdropBlur(backdrop).background(tint)
+        else -> this.background(tint.copy(alpha = maxOf(tint.alpha, 0.94f)))
+    }
+}
+
 @OptIn(ExperimentalHazeApi::class)
 @Composable
 fun Modifier.progressiveGlassBlur(radius: Dp, tint: Color): Modifier {

@@ -11,8 +11,8 @@ android {
         applicationId = "com.raman.CoverPlay"
         minSdk = 24
         targetSdk = 37
-        versionCode = 305
-        versionName = "3.0.5"
+        versionCode = 318
+        versionName = "3.1.8"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

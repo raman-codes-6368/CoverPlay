@@ -10,7 +10,7 @@ Open source. Zero ads. Zero tracking. Just a beautiful, gesture-first player bui
 
 <br/>
 
-![Version](https://img.shields.io/badge/Version-3.1.5-F0A04B?style=for-the-badge)
+![Version](https://img.shields.io/badge/Version-3.1.8-F0A04B?style=for-the-badge)
 ![Platform](https://img.shields.io/badge/Platform-Android-4660F0?style=for-the-badge&logo=android&logoColor=white)
 ![Kotlin](https://img.shields.io/badge/Kotlin-100%25-A9BCFF?style=for-the-badge&logo=kotlin&logoColor=white)
 ![Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203-00C2D1?style=for-the-badge&logo=jetpackcompose&logoColor=white)
@@ -30,7 +30,7 @@ Open source. Zero ads. Zero tracking. Just a beautiful, gesture-first player bui
 
 ---
 
-## What's new in v3.1.5
+## What's new in v3.1.8
 
 CoverPlay gets a major refresh focused on speed, fluidity, customization and a more expressive interface.
 
@@ -150,7 +150,7 @@ CoverPlay has a sense of humour. Expect witty one-liners in dialogs and stats, a
 
 ## Changelog
 
-### v3.1.5
+### v3.1.8
 - Major Material 3 Expressive UI refresh
 - Much smoother animations and interactions
 - Faster, more responsive navigation and playback experience

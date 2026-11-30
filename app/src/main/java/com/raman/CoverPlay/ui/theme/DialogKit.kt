@@ -266,9 +266,9 @@ fun CoverPlayDialogButton(
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        if (pressed) 0.97f else 1f, spring(Spring.DampingRatioNoBouncy, Spring.StiffnessMedium), label = "dialogBtnScale"
+        if (pressed) 0.97f else 1f, CoverPlayMotion.spatialFast(), label = "dialogBtnScale"
     )
-    val shape = RoundedCornerShape(CoverPlayTokens.Radius.full)
+    val shape = rememberCoverPlayMorphingShape(active = pressed, restPercent = 50f, activePercent = 22f)
     val fill: Color
     val content: Color
     when (style) {
@@ -278,7 +278,7 @@ fun CoverPlayDialogButton(
     }
     Box(
         modifier
-            .heightIn(min = 48.dp)
+            .heightIn(min = 56.dp)
             .graphicsLayer { scaleX = scale; scaleY = scale; alpha = if (enabled) 1f else 0.45f }
             .clip(shape)
             .background(fill)
@@ -294,6 +294,10 @@ fun CoverPlayDialogButton(
         )
     }
 }
+
+/** Settings groups: only the outer corners of the first and last card are rounded, inner edges are square. */
+fun settingsSegmentShape(index: Int, count: Int): androidx.compose.ui.graphics.Shape =
+    segmentedShape(index, count, outer = 28.dp, inner = 0.dp)
 
 fun segmentedShape(
     index: Int,
@@ -355,10 +359,19 @@ fun CoverPlayDialogButtonRow(
     cancelText: String = "Cancel",
     confirmStyle: CoverPlayDialogButtonStyle = CoverPlayDialogButtonStyle.Primary,
 ) {
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        CoverPlayDialogSegmentButton(confirmText, onConfirm, index = 0, count = 2, style = confirmStyle)
-        CoverPlayDialogSegmentButton(cancelText, onCancel, index = 1, count = 2, style = CoverPlayDialogButtonStyle.Secondary)
-    }
+    // Kuroha footer: two 56dp pills side by side when the labels fit, stacked when they don't.
+    ExpressiveButtonGrid(
+        buttons = listOf(
+            DialogButtonSpec(label = cancelText, onClick = onCancel),
+            DialogButtonSpec(
+                label = confirmText,
+                primary = true,
+                destructive = confirmStyle == CoverPlayDialogButtonStyle.Destructive,
+                onClick = onConfirm,
+            ),
+        ),
+        modifier = modifier,
+    )
 }
 
 @Composable

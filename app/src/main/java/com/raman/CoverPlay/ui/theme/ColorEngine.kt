@@ -9,6 +9,7 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -114,7 +115,7 @@ private fun surfaceLadder(hue: Float, sat: Float, mode: ThemeMode): SurfaceLadde
     fun n(l: Float, sMul: Float = 1f) = hsl(hue, sat * sMul, l)
     return when (mode) {
         ThemeMode.LIGHT -> SurfaceLadder(
-            bg = n(0.925f), lowest = Color.White, low = n(0.985f, 0.6f), container = n(0.968f),
+            bg = n(0.935f), lowest = Color.White, low = n(0.985f, 0.6f), container = n(0.968f),
             high = n(0.996f, 0.4f), highest = n(0.948f),
             outline = n(0.42f, 0.6f), outlineVariant = n(0.835f, 0.8f),
             onSurface = n(0.09f), onSurfaceVariant = n(0.27f, 0.7f),
@@ -137,7 +138,21 @@ private fun surfaceLadder(hue: Float, sat: Float, mode: ThemeMode): SurfaceLadde
     }
 }
 
-private fun ColorScheme.withLadder(l: SurfaceLadder): ColorScheme = copy(
+/**
+ * Applies one tonal surface ladder to a scheme. Material 3 components read every surface role, so the ladder
+ * also fills surfaceDim / surfaceBright; otherwise those keep the stock baseline-purple values and any
+ * component that uses them looks off-palette. Works identically for light, dark and AMOLED.
+ */
+private fun ColorScheme.withLadder(l: SurfaceLadder): ColorScheme {
+    val isDark = l.bg.luminance() < 0.5f
+    val dim = if (isDark) l.lowest else lerp(l.highest, l.outlineVariant, 0.55f)
+    val bright = if (isDark) lerp(l.highest, l.onSurface, 0.06f) else l.lowest
+    return copy(
+        surfaceDim = dim, surfaceBright = bright
+    ).withLadderRoles(l)
+}
+
+private fun ColorScheme.withLadderRoles(l: SurfaceLadder): ColorScheme = copy(
     background = l.bg, onBackground = l.onSurface,
     surface = l.bg, onSurface = l.onSurface,
     surfaceVariant = l.surfaceVariant, onSurfaceVariant = l.onSurfaceVariant,
@@ -205,36 +220,38 @@ fun seedColorScheme(seed: Color, mode: ThemeMode): ColorScheme {
     val hsl = seed.toHsl()
     val h = hsl.h
     val hue = if (hsl.s < 0.08f) 220f else h
-    val s = hsl.s.coerceIn(0.42f, 0.88f)
+    // Restrained saturation keeps every theme "rich but not neon": deep primaries in light, softened in dark,
+    // with muted tonal containers (mint for green, and the matching soft tint for every other hue).
+    val s = hsl.s.coerceIn(0.38f, 0.80f)
     val dark = mode != ThemeMode.LIGHT
     val tertiaryHue = hue + 60f
 
-    fun p(l: Float) = hsl(hue, s, l)
-    fun sec(l: Float) = hsl(hue, s * 0.34f, l)
-    fun ter(l: Float) = hsl(tertiaryHue, s * 0.80f, l)
+    fun p(l: Float, sMul: Float = 1f) = hsl(hue, s * sMul, l)
+    fun sec(l: Float) = hsl(hue, s * 0.30f, l)
+    fun ter(l: Float) = hsl(tertiaryHue, s * 0.70f, l)
 
-    val ladder = surfaceLadder(hue, if (dark) 0.14f else 0.18f, mode)
+    val ladder = surfaceLadder(hue, if (dark) 0.14f else 0.16f, mode)
     val base = if (dark) darkColorScheme() else lightColorScheme()
     val withRoles = if (dark) {
         base.copy(
-            primary = p(0.78f), onPrimary = p(0.18f),
-            primaryContainer = p(0.28f), onPrimaryContainer = p(0.90f),
-            inversePrimary = p(0.40f),
+            primary = p(0.76f, 0.85f), onPrimary = p(0.16f, 0.85f),
+            primaryContainer = p(0.26f, 0.55f), onPrimaryContainer = p(0.90f, 0.80f),
+            inversePrimary = p(0.34f),
             secondary = sec(0.78f), onSecondary = sec(0.20f),
-            secondaryContainer = sec(0.30f), onSecondaryContainer = sec(0.90f),
+            secondaryContainer = sec(0.28f), onSecondaryContainer = sec(0.90f),
             tertiary = ter(0.78f), onTertiary = ter(0.20f),
-            tertiaryContainer = ter(0.30f), onTertiaryContainer = ter(0.90f),
+            tertiaryContainer = ter(0.28f), onTertiaryContainer = ter(0.90f),
             error = Color(0xFFFFB4AB), onError = Color(0xFF690005),
             errorContainer = Color(0xFF93000A), onErrorContainer = Color(0xFFFFDAD6)
         )
     } else {
         base.copy(
-            primary = p(0.40f), onPrimary = Color.White,
-            primaryContainer = p(0.90f), onPrimaryContainer = p(0.14f),
-            inversePrimary = p(0.80f),
-            secondary = sec(0.40f), onSecondary = Color.White,
+            primary = p(0.32f, 0.92f), onPrimary = Color.White,
+            primaryContainer = p(0.89f, 0.60f), onPrimaryContainer = p(0.13f),
+            inversePrimary = p(0.78f, 0.85f),
+            secondary = sec(0.38f), onSecondary = Color.White,
             secondaryContainer = sec(0.90f), onSecondaryContainer = sec(0.14f),
-            tertiary = ter(0.40f), onTertiary = Color.White,
+            tertiary = ter(0.38f), onTertiary = Color.White,
             tertiaryContainer = ter(0.90f), onTertiaryContainer = ter(0.14f),
             error = Color(0xFFBA1A1A), onError = Color.White,
             errorContainer = Color(0xFFFFDAD6), onErrorContainer = Color(0xFF410002)
