@@ -1,6 +1,7 @@
 package com.raman.CoverPlay.settings
 
 import androidx.compose.animation.animateColorAsState
+import com.raman.CoverPlay.ui.theme.SmoothCornerShape
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -103,7 +104,7 @@ private fun CoverPlayThemePreviewCard(
     onClick: () -> Unit
 ) {
     val ui = LocalAppUiSettings.current
-    val shape = RoundedCornerShape(CoverPlayTokens.Radius.card)
+    val shape = SmoothCornerShape(CoverPlayTokens.Radius.card)
     val ring by animateColorAsState(
         targetValue = if (selected) ui.accent else ui.palette.outlineFaint,
         animationSpec = androidx.compose.animation.core.tween(200), label = "themeRing"
@@ -140,7 +141,7 @@ private fun CoverPlayThemePreviewCard(
                     Modifier
                         .fillMaxWidth()
                         .height(34.dp)
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(SmoothCornerShape(12.dp))
                         .background(scheme.surfaceContainerHigh)
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {

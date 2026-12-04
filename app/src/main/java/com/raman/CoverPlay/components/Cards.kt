@@ -1,6 +1,7 @@
 package com.raman.CoverPlay.components
 
 import androidx.compose.animation.core.FastOutSlowInEasing
+import com.raman.CoverPlay.ui.theme.SmoothCornerShape
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
@@ -117,7 +118,7 @@ fun CoverPlayElevatedCard(
 ) {
     CoverPlaySolidCard(
         modifier = modifier,
-        shape = RoundedCornerShape(CoverPlayCorners.card),
+        shape = SmoothCornerShape(CoverPlayCorners.card),
         onClick = onClick,
         onLongClick = onLongClick,
         selected = selected,

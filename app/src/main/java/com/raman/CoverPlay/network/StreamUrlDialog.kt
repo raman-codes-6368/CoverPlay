@@ -1,6 +1,7 @@
 package com.raman.CoverPlay.network
 
 import android.content.ClipboardManager
+import com.raman.CoverPlay.ui.theme.SmoothCornerShape
 import android.content.Context
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -120,9 +121,9 @@ fun CoverPlayPlayUrlDialog(onDismiss: () -> Unit, onPlay: (String) -> Unit) {
             LaunchedEffect(Unit) { shown = true }
             val p by animateFloatAsState(
                 targetValue = if (shown) 1f else 0f,
-                animationSpec = spring(dampingRatio = 0.76f, stiffness = 340f), label = "urlIn"
+                animationSpec = spring(dampingRatio = 0.55f, stiffness = 420f), label = "urlIn"
             )
-            val shape = RoundedCornerShape(CoverPlayCorners.dialog)
+            val shape = SmoothCornerShape(CoverPlayCorners.dialog)
 
             Box(
                 modifier = Modifier
@@ -137,10 +138,9 @@ fun CoverPlayPlayUrlDialog(onDismiss: () -> Unit, onPlay: (String) -> Unit) {
                         .widthIn(max = 400.dp)
                         .fillMaxWidth()
                         .graphicsLayer {
-                            alpha = p.coerceIn(0f, 1f)
-                            val sc = 0.92f + 0.08f * p
+                            val sc = (0.74f + 0.26f * p).coerceAtLeast(0.01f)
                             scaleX = sc; scaleY = sc
-                            translationY = (1f - p) * 48f
+                            translationY = (1f - p) * 64f
                         }
                         .premiumGlow(accent, GlowLevel.Subtle, p, corner = 30.dp)
                         .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { },
@@ -158,7 +158,7 @@ fun CoverPlayPlayUrlDialog(onDismiss: () -> Unit, onPlay: (String) -> Unit) {
                                 Modifier
                                     .size(48.dp)
                                     .premiumGlow(accent, GlowLevel.Medium, corner = 16.dp)
-                                    .clip(RoundedCornerShape(CoverPlayCorners.card))
+                                    .clip(SmoothCornerShape(CoverPlayCorners.card))
                                     .background(com.raman.CoverPlay.ui.theme.AccentFill),
                                 contentAlignment = Alignment.Center
                             ) {
@@ -188,7 +188,7 @@ fun CoverPlayPlayUrlDialog(onDismiss: () -> Unit, onPlay: (String) -> Unit) {
                         CoverPlayQuipLine(Quips.dialog("stream link"))
                         Spacer(Modifier.height(14.dp))
 
-                        val fieldShape = RoundedCornerShape(CoverPlayCorners.tile)
+                        val fieldShape = SmoothCornerShape(CoverPlayCorners.tile)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()

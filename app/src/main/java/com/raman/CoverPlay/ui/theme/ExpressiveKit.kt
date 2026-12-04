@@ -34,6 +34,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialShapes
@@ -63,6 +66,7 @@ import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.isSpecified
+import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -85,7 +89,7 @@ val LocalShapeRotation = staticCompositionLocalOf<State<Float>> { mutableStateOf
 
 object CoverPlaySprings {
     fun <T> spatial(): SpringSpec<T> =
-        if (CoverPlayMotion.isSmooth) spring(dampingRatio = 0.62f, stiffness = 420f)
+        if (CoverPlayMotion.isSmooth) spring(dampingRatio = 0.48f, stiffness = 480f)
         else spring(dampingRatio = 1f, stiffness = 1500f)
 
     fun <T> effects(): SpringSpec<T> =
@@ -499,18 +503,81 @@ fun CoverPlayShapeBackdrop(modifier: Modifier = Modifier) {
         animationSpec = androidx.compose.animation.core.tween(600, easing = CubicBezierEasing(0.2f, 0f, 0f, 1f)),
         label = "backdropWash"
     )
-    val washAlpha = if (dark) 0.07f else 0.06f
 
-    Canvas(modifier.fillMaxSize()) {
-        drawRect(baseBg)
-        drawRect(
-            Brush.verticalGradient(
-                0f to wash.copy(alpha = washAlpha),
-                1f to Color.Transparent,
-                startY = 0f,
-                endY = size.height * 0.34f
-            ),
-            size = androidx.compose.ui.geometry.Size(size.width, size.height * 0.34f)
-        )
+    // Big Material 3 Expressive shapes (cookie / flower / soft burst) drift behind the content. They turn
+    // slowly and pop with a bouncy spring whenever the theme accent changes.
+    val cookieShape = CoverPlayMaterialShapes.cookie12()
+    val flowerShape = CoverPlayMaterialShapes.flower()
+    val burstShape = CoverPlayMaterialShapes.softBurst()
+    val pop = remember { Animatable(1f) }
+    LaunchedEffect(s.accent) {
+        pop.snapTo(0.78f)
+        pop.animateTo(1f, spring(dampingRatio = 0.38f, stiffness = 140f))
     }
+    val turn by androidx.compose.animation.core.rememberInfiniteTransition(label = "backdropTurn").animateFloat(
+        initialValue = 0f, targetValue = 360f,
+        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+            androidx.compose.animation.core.tween(110_000, easing = androidx.compose.animation.core.LinearEasing)
+        ),
+        label = "backdropTurnV"
+    )
+    val baseBgNow by androidx.compose.runtime.rememberUpdatedState(baseBg)
+    val darkNow by androidx.compose.runtime.rememberUpdatedState(dark)
+    val textNow by androidx.compose.runtime.rememberUpdatedState(s.palette.textPrimary)
+
+    // Outlines are built once per size (polygon morph outlines are expensive); each frame only applies a
+    // transform, so the drifting shapes cost almost nothing and never jitter.
+    Box(
+        modifier
+            .fillMaxSize()
+            .drawWithCache {
+                val w = size.width; val h = size.height
+                fun outlineOf(shape: androidx.compose.ui.graphics.Shape, side: Float) =
+                    shape.createOutline(androidx.compose.ui.geometry.Size(side, side), layoutDirection, this)
+                val sideA = w * 1.05f; val sideB = w * 0.95f; val sideC = w * 0.55f
+                val oA = outlineOf(cookieShape, sideA)
+                val oB = outlineOf(flowerShape, sideB)
+                val oC = outlineOf(burstShape, sideC)
+                onDrawBehind {
+                    val d = darkNow
+                    val washC = wash
+                    val shapeA = washC.copy(alpha = if (d) 0.055f else 0.05f)
+                    val shapeB = lerp(washC, textNow, 0.25f).copy(alpha = 0.035f)
+                    val shapeC = washC.copy(alpha = 0.03f)
+                    val topWash = Brush.verticalGradient(
+                        0f to washC.copy(alpha = if (d) 0.035f else 0.03f), 1f to Color.Transparent, startY = 0f, endY = h * 0.34f
+                    )
+                    drawRect(baseBgNow)
+                    drawRect(topWash, size = androidx.compose.ui.geometry.Size(w, h * 0.34f))
+                    val sc = pop.value
+                    val t = turn
+                    fun blob(o: androidx.compose.ui.graphics.Outline, color: Color, side: Float, cx: Float, cy: Float, deg: Float) {
+                        val half = side / 2f
+                        val pivot = androidx.compose.ui.geometry.Offset(half, half)
+                        withTransform({
+                            translate(left = cx - half, top = cy - half)
+                            rotate(deg, pivot)
+                            scale(sc, sc, pivot)
+                        }) { drawOutline(o, color) }
+                    }
+                    blob(oA, shapeA, sideA, w * 0.92f, h * 0.06f, t)
+                    blob(oB, shapeB, sideB, w * 0.02f, h * 0.66f, -t * 0.8f)
+                    blob(oC, shapeC, sideC, w * 0.88f, h * 0.84f, t * 1.4f)
+                }
+            }
+    )
+}
+
+/**
+ * Buffering indicator for the player: the Material 3 Expressive morphing loading indicator in a
+ * contrasting contained badge (accent container, on-accent shapes) so it reads over any video frame.
+ */
+@Composable
+fun CoverPlayBufferingSpinner(modifier: Modifier = Modifier, size: androidx.compose.ui.unit.Dp = 76.dp) {
+    val accent = LocalAppUiSettings.current.accent
+    ContainedLoadingIndicator(
+        modifier = modifier.size(size),
+        containerColor = accent,
+        indicatorColor = accent.onFill()
+    )
 }

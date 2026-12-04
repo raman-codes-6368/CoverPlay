@@ -1,6 +1,7 @@
 package com.raman.CoverPlay.components
 
 import android.content.Context
+import com.raman.CoverPlay.ui.theme.SmoothCornerShape
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -80,7 +81,7 @@ private val CardRadiusCompact = 20.dp
 @Composable
 private fun cardFill(): Color {
     val p = LocalAppUiSettings.current.palette
-    return p.containerHigh.copy(alpha = if (p.isDark) 0.62f else 0.92f)
+    return p.containerHigh
 }
 
 private fun savedPosition(context: Context, video: VideoFile): Long =
@@ -105,7 +106,7 @@ private fun timeLeftLabel(durationMs: Long, savedMs: Long): String {
 @Composable
 private fun rememberCardShape(pressed: Boolean, rest: Dp, active: Dp): Shape {
     val r by animateDpAsState(if (pressed) active else rest, CoverPlayMotion.spatialFast(), label = "cardCorner")
-    return RoundedCornerShape(r)
+    return SmoothCornerShape(r)
 }
 
 @Composable
@@ -129,7 +130,7 @@ private fun CoverPlayVideoThumb(
         } else {
             AsyncImage(
                 model = remember(video.uri) {
-                    ImageRequest.Builder(context).data(video.uri).videoFrameMillis(1000).crossfade(true).build()
+                    ImageRequest.Builder(context).data(video.uri).videoFrameMillis(1000).build()
                 },
                 contentDescription = null,
                 modifier = Modifier.fillMaxSize(),
@@ -304,7 +305,7 @@ fun CoverPlayVideoCardGrid(
         CoverPlayVideoThumb(
             video = video,
             modifier = Modifier.fillMaxWidth().aspectRatio(16 / 9f),
-            shape = RoundedCornerShape(16.dp)
+            shape = SmoothCornerShape(16.dp)
         ) {
             Box(
                 Modifier.fillMaxSize().background(

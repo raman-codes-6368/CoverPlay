@@ -1,6 +1,7 @@
 package com.raman.CoverPlay.components
 
 import androidx.compose.animation.core.animateDpAsState
+import com.raman.CoverPlay.ui.theme.SmoothCornerShape
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -333,7 +334,7 @@ fun CoverPlayListRowSurface(
     val s = LocalAppUiSettings.current
     val accent = s.accent
     val dark = s.palette.isDark
-    val shape = RoundedCornerShape(CoverPlayCorners.card)
+    val shape = SmoothCornerShape(CoverPlayCorners.card)
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val press by animateFloatAsState(if (pressed) 1f else 0f, tween(140), label = "rowPress")

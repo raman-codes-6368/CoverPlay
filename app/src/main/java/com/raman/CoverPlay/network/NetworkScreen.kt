@@ -385,7 +385,7 @@ private fun CoverPlayConnectionForm(initial: NetConnection, isNew: Boolean, onCa
             modifier = Modifier.fillMaxWidth(),
             label = { Text(label) },
             placeholder = hint?.let { { Text(it) } },
-            shape = RoundedCornerShape(16.dp), colors = fieldColors,
+            shape = SmoothCornerShape(16.dp), colors = fieldColors,
             visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
             keyboardOptions = KeyboardOptions(keyboardType = if (number) KeyboardType.Number else if (secret) KeyboardType.Password else KeyboardType.Text)
         )

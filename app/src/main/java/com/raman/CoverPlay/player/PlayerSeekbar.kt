@@ -1,11 +1,13 @@
 package com.raman.CoverPlay.player
 
 import android.content.Context
+import com.raman.CoverPlay.ui.theme.SmoothCornerShape
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.view.TextureView
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -17,6 +19,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -54,6 +57,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
@@ -61,6 +65,9 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.sample
 import com.raman.CoverPlay.formatDuration
 import com.raman.CoverPlay.ui.theme.CoverPlayMaterialShapes
 import com.raman.CoverPlay.ui.theme.LocalAppUiSettings
@@ -222,9 +229,9 @@ private val SeekbarHeight = 44.dp
 
 /** Half the widest the handle ever gets (while dragging). The handle's travel is inset by this much so it never pokes out of the bar. */
 private fun handleInset(thumb: SeekbarThumb) = when (thumb) {
-    SeekbarThumb.CIRCLE -> 9.dp
+    SeekbarThumb.CIRCLE -> 10.dp
     SeekbarThumb.BAR -> 4.dp
-    SeekbarThumb.DIAMOND, SeekbarThumb.COOKIE -> 10.dp
+    SeekbarThumb.DIAMOND, SeekbarThumb.COOKIE -> 12.dp
 }
 
 /** Filled track segment with independent radii for its left and right ends (large outside, small next to the handle). */
@@ -277,6 +284,9 @@ fun CoverPlaySeekbar(
     onDragEnd: () -> Unit = {},
     isPlaying: Boolean = false,
     onSurface: Boolean = false,
+    styleOverride: SeekbarStyle? = null,
+    thumbOverride: SeekbarThumb? = null,
+    interactive: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val settings = LocalAppUiSettings.current
@@ -285,8 +295,8 @@ fun CoverPlaySeekbar(
     val haptic = rememberCoverPlayHaptic(HapticFeedbackType.TextHandleMove)
     val density = androidx.compose.ui.platform.LocalDensity.current
 
-    val seekStyle = settings.seekbarStyle
-    val seekThumb = settings.seekbarThumb
+    val seekStyle = styleOverride ?: settings.seekbarStyle
+    val seekThumb = thumbOverride ?: settings.seekbarThumb
     val handleShape: Shape? = when (seekThumb) {
         SeekbarThumb.COOKIE -> CoverPlayMaterialShapes.cookie9()
         SeekbarThumb.DIAMOND -> CoverPlayMaterialShapes.diamond()
@@ -320,10 +330,12 @@ fun CoverPlaySeekbar(
 
     val trackHeight by animateDpAsState(
         when (seekStyle) {
-            SeekbarStyle.THICK -> if (isDragging) 8.dp else 6.dp
-            SeekbarStyle.SQUIGGLY -> if (isDragging) 4.dp else 4.dp
+            // Slim tracks so the handle reads clearly: Thin 3dp, Line 6dp, Bold 12dp, waves 5dp.
+            SeekbarStyle.THIN -> 3.dp
+            SeekbarStyle.FLAT -> 6.dp
+            SeekbarStyle.THICK -> 12.dp
+            SeekbarStyle.SQUIGGLY, SeekbarStyle.WAVY -> 5.dp
             SeekbarStyle.DOTTED -> 4.dp
-            else -> if (isDragging) 6.dp else 4.dp
         },
         spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium), label = "trackH"
     )
@@ -369,10 +381,11 @@ fun CoverPlaySeekbar(
                 contentDescription = "Seek bar"
                 progressBarRangeInfo = ProgressBarRangeInfo(fraction, 0f..1f)
             }
-            .pointerInput(duration) {
+            .pointerInput(duration, interactive) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
-                    if (duration <= 0L) return@awaitEachGesture
+                    // Preview tiles (settings pickers) are not draggable and must let taps through.
+                    if (!interactive || duration <= 0L) return@awaitEachGesture
                     down.consume()
 
                     val w = widthPx.coerceAtLeast(1)
@@ -429,24 +442,28 @@ fun CoverPlaySeekbar(
             val trackH = trackHeight.toPx()
             val top = cy - trackH / 2f
             val capR = trackH / 2f
-            val outerR = if (seekStyle == SeekbarStyle.THICK) trackH * 0.34f else capR
+            val outerR = capR
             val innerR = minOf(2.dp.toPx() + 1.dp.toPx() * drag, outerR)
 
-            // Handle geometry (half extent along the track) decides how wide the gap around it is.
-            val barW = (4f - 1.5f * drag).dp.toPx()
-            val barH = (28f + 4f * drag).dp.toPx()
-            val circleR = (6f + 2f * drag).dp.toPx()
-            val shapeS = (16f + 4f * drag).dp.toPx()
+            // Handle geometry. Short bar, a clearly visible circle, and bigger Diamond / Cookie shapes;
+            // every handle grows a little while it is pressed.
+            val barW = (4f - 1f * drag).dp.toPx()
+            val barH = (22f + 6f * drag).dp.toPx()
+            val circleD = (16f + 4f * drag).dp.toPx()
+            val shapeS = (20f + 4f * drag).dp.toPx()
             val halfExtent = when (seekThumb) {
-                SeekbarThumb.CIRCLE -> circleR
+                SeekbarThumb.CIRCLE -> circleD / 2f
                 SeekbarThumb.BAR -> barW / 2f
                 SeekbarThumb.DIAMOND, SeekbarThumb.COOKIE -> shapeS / 2f
             }
-            val gap = halfExtent + 5.dp.toPx()
+            val gap = halfExtent + (6f - 2f * drag).dp.toPx()
             val activeEnd = hx - gap
             val inactiveStart = hx + gap
-            val inactiveColor = ink.copy(alpha = 0.24f)
-            val bufferedColor = ink.copy(alpha = 0.38f)
+            // Body is theme coloured: bright accent for progress, a tonal accent for the rest.
+            val inactiveColor = accent.copy(alpha = 0.30f)
+            val bufferedColor = accent.copy(alpha = 0.50f)
+            // White over video; the theme accent on in-app surfaces, where white would vanish on light backgrounds.
+            val headColor = if (onSurface) accent else Color.White
             val bufferedX = hp + bufferedFraction * travel
 
             when (seekStyle) {
@@ -527,37 +544,54 @@ fun CoverPlaySeekbar(
                 drawCircle(if (near) accent else ink.copy(alpha = if (x <= hx) 1f else 0.85f), r, Offset(x, cy))
             }
 
-            // Minimal M3E handle: a flat accent shape, no glow, no ring, no drop shadow.
+            // Hairline halo so the head stays visible over bright frames and next to the track.
+            val halo = Color.Black.copy(alpha = if (onSurface) 0.10f else 0.28f)
+            val haloPx = 1.dp.toPx()
             when (seekThumb) {
-                SeekbarThumb.CIRCLE -> drawCircle(accent, circleR, Offset(hx, cy))
-                SeekbarThumb.BAR -> drawRoundRect(
-                    accent,
-                    Offset(hx - barW / 2f, cy - barH / 2f),
-                    Size(barW, barH),
-                    CornerRadius(barW / 2f)
-                )
+                SeekbarThumb.CIRCLE -> {
+                    drawCircle(halo, circleD / 2f + haloPx, Offset(hx, cy))
+                    drawCircle(headColor, circleD / 2f, Offset(hx, cy))
+                }
+                SeekbarThumb.BAR -> {
+                    drawRoundRect(halo, Offset(hx - barW / 2f - haloPx, cy - barH / 2f - haloPx), Size(barW + 2f * haloPx, barH + 2f * haloPx), CornerRadius(barW / 2f + haloPx))
+                    drawRoundRect(headColor, Offset(hx - barW / 2f, cy - barH / 2f), Size(barW, barH), CornerRadius(barW / 2f))
+                }
                 SeekbarThumb.DIAMOND, SeekbarThumb.COOKIE -> {
                     if (handleShape != null) {
-                        val outline = handleShape.createOutline(Size(shapeS, shapeS), layoutDirection, this)
                         val roll = hx / (shapeS / 2f) * (180f / PI.toFloat())
                         val pivot = Offset(shapeS / 2f, shapeS / 2f)
+                        val outline = handleShape.createOutline(Size(shapeS, shapeS), layoutDirection, this)
+                        val haloS = shapeS + 2f * haloPx
+                        val haloOutline = handleShape.createOutline(Size(haloS, haloS), layoutDirection, this)
+                        translate(left = hx - haloS / 2f, top = cy - haloS / 2f) {
+                            rotate(roll, Offset(haloS / 2f, haloS / 2f)) { drawOutline(haloOutline, halo) }
+                        }
                         translate(left = hx - shapeS / 2f, top = cy - shapeS / 2f) {
-                            rotate(roll, pivot) { drawOutline(outline, accent) }
+                            rotate(roll, pivot) { drawOutline(outline, headColor) }
                         }
                     }
                 }
             }
         }
 
-        val previewAlpha by animateFloatAsState(if (isDragging) 1f else 0f, tween(180), label = "pvA")
+        // Plain, non-bouncy easing: a spring here overshoots and makes the card flicker in and out.
+        val canPreviewVideo = videoUri != null && videoUri.scheme?.lowercase() in setOf("file", "content", "http", "https")
+        var previewEverShown by remember { mutableStateOf(false) }
+        LaunchedEffect(isDragging) { if (isDragging) previewEverShown = true }
+        val previewAlpha by animateFloatAsState(
+            if (isDragging) 1f else 0f,
+            tween(if (isDragging) 110 else 140, easing = FastOutSlowInEasing), label = "pvA"
+        )
         val previewY by animateDpAsState(
             if (isDragging) -(SeekbarHeight + 6.dp) else -(SeekbarHeight - 2.dp),
-            spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow), label = "pvY"
+            tween(140, easing = FastOutSlowInEasing), label = "pvY"
         )
-        if (previewAlpha > 0.01f) {
-            val cardW = if (videoUri != null) 112.dp else 60.dp
-            val cardH = if (videoUri != null) 63.dp else 30.dp
-            val cardShape = RoundedCornerShape(if (videoUri != null) 20.dp else 15.dp)
+        // The preview player is created on the first scrub and then kept (hidden) for the lifetime of the
+        // seekbar, so later scrubs show a frame immediately instead of rebuilding a decoder every time.
+        if (previewAlpha > 0.01f || (canPreviewVideo && previewEverShown)) {
+            val cardW = if (canPreviewVideo) 144.dp else 60.dp
+            val cardH = if (canPreviewVideo) 81.dp else 30.dp
+            val cardShape: Shape = if (canPreviewVideo) RectangleShape else RoundedCornerShape(15.dp)
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
@@ -571,21 +605,21 @@ fun CoverPlaySeekbar(
                         )
                     }
                     .graphicsLayer {
-                        alpha = previewAlpha
-                        val sc = 0.92f + 0.08f * previewAlpha
+                        alpha = previewAlpha.coerceIn(0f, 1f)
+                        val sc = 0.94f + 0.06f * previewAlpha.coerceIn(0f, 1f)
                         scaleX = sc; scaleY = sc
                         transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)
                     }
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    if (videoUri != null) {
+                    if (canPreviewVideo && videoUri != null) {
                         Box(
                             modifier = Modifier
                                 .size(cardW, cardH)
                                 .clip(cardShape)
                                 .background(Color.Black)
                         ) {
-                            CoverPlaySeekPreviewFrame(videoUri, targetMs, cardW, cardH)
+                            CoverPlaySeekPreviewFrame(videoUri, targetMs, cardW, cardH, isDragging)
                             Box(
                                 Modifier.fillMaxWidth().height(cardH / 2).align(Alignment.BottomCenter)
                                     .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.65f))))
@@ -623,7 +657,7 @@ fun CoverPlaySeekbar(
                             style = MaterialTheme.typography.labelSmall,
                             modifier = Modifier
                                 .widthIn(max = cardW + 40.dp)
-                                .clip(RoundedCornerShape(8.dp))
+                                .clip(SmoothCornerShape(8.dp))
                                 .background(accent)
                                 .padding(horizontal = 8.dp, vertical = 2.dp)
                         )
@@ -634,19 +668,28 @@ fun CoverPlaySeekbar(
     }
 }
 
-@OptIn(UnstableApi::class)
+@OptIn(UnstableApi::class, FlowPreview::class)
 @Composable
-private fun CoverPlaySeekPreviewFrame(videoUri: Uri, targetMs: Long, w: androidx.compose.ui.unit.Dp, h: androidx.compose.ui.unit.Dp) {
+private fun CoverPlaySeekPreviewFrame(videoUri: Uri, targetMs: Long, w: androidx.compose.ui.unit.Dp, h: androidx.compose.ui.unit.Dp, active: Boolean) {
     val context = LocalContext.current
     var aspect by remember { mutableFloatStateOf(16f / 9f) }
     val player = remember(videoUri) {
-        ExoPlayer.Builder(context, DefaultRenderersFactory(context).setEnableDecoderFallback(true)).build().apply {
-            volume = 0f
-            setSeekParameters(SeekParameters.CLOSEST_SYNC)
-            setMediaItem(MediaItem.fromUri(videoUri))
-            playWhenReady = false
-            prepare()
+        // Video only: no audio/text renderers to wait for, so the first frame arrives faster.
+        val selector = DefaultTrackSelector(context).apply {
+            parameters = buildUponParameters()
+                .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                .build()
         }
+        ExoPlayer.Builder(context, DefaultRenderersFactory(context).setEnableDecoderFallback(true))
+            .setTrackSelector(selector)
+            .build().apply {
+                volume = 0f
+                setSeekParameters(SeekParameters.CLOSEST_SYNC)
+                setMediaItem(MediaItem.fromUri(videoUri))
+                playWhenReady = false
+                prepare()
+            }
     }
     DisposableEffect(player) {
         val l = object : Player.Listener {
@@ -659,7 +702,18 @@ private fun CoverPlaySeekPreviewFrame(videoUri: Uri, targetMs: Long, w: androidx
         player.addListener(l)
         onDispose { player.removeListener(l); player.release() }
     }
-    LaunchedEffect(targetMs, player) { player.seekTo(targetMs) }
+    // Seek the preview at most ~12 times a second; hammering it with every pixel of finger travel stalls
+    // the decoder and makes the frame stutter and lag behind the handle.
+    val latestTarget by rememberUpdatedState(targetMs)
+    val isActive by rememberUpdatedState(active)
+    LaunchedEffect(player) {
+        player.seekTo(latestTarget)
+        snapshotFlow { latestTarget }
+            .sample(80)
+            .collect { if (isActive) player.seekTo(it) }
+    }
+    // Settle on the exact final position when the finger stops moving.
+    LaunchedEffect(targetMs, active) { if (active) { kotlinx.coroutines.delay(90); player.seekTo(targetMs) } }
 
     val cardA = w.value / h.value
     val dw = if (aspect >= cardA) h * aspect else w

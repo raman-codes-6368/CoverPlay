@@ -19,7 +19,7 @@ import java.util.zip.GZIPInputStream
 import java.util.zip.ZipInputStream
 
 /** A subtitle that has been copied into app storage, normalised to UTF-8 and ready for ExoPlayer. */
-data class CachedSubtitle(val file: File, val mimeType: String, val label: String)
+data class CachedSubtitle(val file: File, val mimeType: String, val label: String, val text: String = "")
 
 /**
  * Everything the player needs to take a subtitle from "somewhere" (a content:// URI from the file
@@ -33,7 +33,7 @@ data class CachedSubtitle(val file: File, val mimeType: String, val label: Strin
  *  - on Android 11+ a raw file:// path next to the video often isn't readable by the app any more
  */
 object SubtitleSupport {
-    val EXTENSIONS = setOf("srt", "vtt", "ass", "ssa", "ttml", "dfxp")
+    val EXTENSIONS = setOf("srt", "vtt", "ass", "ssa", "ttml", "dfxp", "xml", "sub", "sbv", "lrc", "txt")
 
     private const val MAX_BYTES = 8 * 1024 * 1024
     private const val USER_AGENT = "CoverPlay/3 (Android)"
@@ -183,7 +183,7 @@ object SubtitleSupport {
         file.writeText(text.replace("\r\n", "\n"), Charsets.UTF_8)
 
         val label = (name ?: "Subtitle").substringBeforeLast('.').take(48)
-        return CachedSubtitle(file, mime, label)
+        return CachedSubtitle(file, mime, label, text)
     }
 }
 
