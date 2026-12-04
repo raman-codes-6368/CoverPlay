@@ -1,5 +1,11 @@
 package com.raman.CoverPlay.player
 
+import com.raman.CoverPlay.ui.theme.NoEnter
+import com.raman.CoverPlay.ui.theme.NoExit
+import com.raman.CoverPlay.ui.theme.springIn
+import com.raman.CoverPlay.ui.theme.springOut
+import com.raman.CoverPlay.ui.theme.CoverPlayMotion
+import com.raman.CoverPlay.ui.theme.SmoothCornerShape
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -9,8 +15,6 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
@@ -99,12 +103,12 @@ fun CoverPlayGestureIndicator(
 
     AnimatedVisibility(
         visible = visible,
-        enter = fadeIn(tween(120)) +
+        enter = NoEnter +
                 scaleIn(initialScale = 0.82f, animationSpec = spring(0.62f, 420f)) +
                 slideInHorizontally(spring(0.7f, 420f)) { if (onRight) it / 2 else -it / 2 },
-        exit = fadeOut(tween(200)) +
-                scaleOut(targetScale = 0.9f, animationSpec = tween(200)) +
-                slideOutHorizontally(tween(200)) { if (onRight) it / 3 else -it / 3 },
+        exit = NoExit +
+                scaleOut(targetScale = 0.9f, animationSpec = CoverPlayMotion.spatialFast()) +
+                slideOutHorizontally(CoverPlayMotion.spatialDefault()) { if (onRight) it / 3 else -it / 3 },
         modifier = modifier
     ) {
         Box(Modifier.fillMaxSize()) {
@@ -112,7 +116,7 @@ fun CoverPlayGestureIndicator(
                 modifier = Modifier
                     .align(if (onRight) Alignment.CenterEnd else Alignment.CenterStart)
                     .padding(horizontal = 24.dp)
-                    .clip(RoundedCornerShape(32.dp))
+                    .clip(SmoothCornerShape(32.dp))
                     .background(OverlayScrim)
                     .padding(horizontal = 10.dp, vertical = 12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -130,7 +134,7 @@ fun CoverPlayGestureIndicator(
                     Modifier
                         .width(46.dp)
                         .height(170.dp)
-                        .clip(RoundedCornerShape(23.dp))
+                        .clip(SmoothCornerShape(23.dp))
                         .background(Color.White.copy(alpha = 0.16f))
                 ) {
                     Box(
@@ -138,7 +142,7 @@ fun CoverPlayGestureIndicator(
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
                             .fillMaxHeight(fill)
-                            .clip(RoundedCornerShape(23.dp))
+                            .clip(SmoothCornerShape(23.dp))
                             .background(accent)
                     ) {
                         if (fill > 0.06f) {
@@ -159,7 +163,7 @@ fun CoverPlayGestureIndicator(
                                 .align(Alignment.BottomCenter)
                                 .fillMaxWidth()
                                 .fillMaxHeight(boost)
-                                .clip(RoundedCornerShape(23.dp))
+                                .clip(SmoothCornerShape(23.dp))
                                 .background(boostColor)
                         )
                     }
@@ -173,8 +177,8 @@ fun CoverPlayGestureIndicator(
                     AnimatedContent(
                         targetState = if (brightnessMode) 0 else if (percent > 0) 1 else 2,
                         transitionSpec = {
-                            (fadeIn(tween(140)) + scaleIn(initialScale = 0.5f, animationSpec = spring(0.6f, 500f)))
-                                .togetherWith(fadeOut(tween(90)) + scaleOut(targetScale = 0.5f))
+                            (NoEnter + scaleIn(initialScale = 0.5f, animationSpec = spring(0.6f, 500f)))
+                                .togetherWith(NoExit + scaleOut(targetScale = 0.5f))
                         },
                         label = "gbIcon"
                     ) { state ->
@@ -323,11 +327,11 @@ fun CoverPlayPlayerLockOverlay(
     Box(modifier.fillMaxSize()) {
         AnimatedVisibility(
             visible = locked && toast,
-            enter = fadeIn(tween(160)) +
+            enter = NoEnter +
                     scaleIn(initialScale = 0.8f, animationSpec = spring(0.62f, 420f)) +
                     slideInVertically(spring(0.7f, 420f)) { -it },
-            exit = fadeOut(tween(200)) + scaleOut(targetScale = 0.9f, animationSpec = tween(200)) +
-                    slideOutVertically(tween(200)) { -it / 2 },
+            exit = NoExit + scaleOut(targetScale = 0.9f, animationSpec = CoverPlayMotion.spatialFast()) +
+                    slideOutVertically(CoverPlayMotion.spatialDefault()) { -it / 2 },
             modifier = Modifier.align(Alignment.TopCenter).padding(top = 28.dp)
         ) {
             Row(
@@ -355,8 +359,8 @@ fun CoverPlayPlayerLockOverlay(
 
         AnimatedVisibility(
             visible = locked && controlsVisible,
-            enter = fadeIn(tween(200)) + scaleIn(initialScale = 0.6f, animationSpec = spring(0.62f, 420f)),
-            exit = fadeOut(tween(160)) + scaleOut(targetScale = 0.8f, animationSpec = tween(160)),
+            enter = NoEnter + scaleIn(initialScale = 0.6f, animationSpec = spring(0.62f, 420f)),
+            exit = NoExit + scaleOut(targetScale = 0.8f, animationSpec = CoverPlayMotion.spatialFast()),
             modifier = Modifier.align(Alignment.CenterEnd).padding(end = 28.dp)
         ) {
             var unlocking by remember { mutableStateOf(false) }
@@ -374,7 +378,7 @@ fun CoverPlayPlayerLockOverlay(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
                     .graphicsLayer { scaleX = press * bump; scaleY = press * bump }
-                    .clip(RoundedCornerShape(28.dp))
+                    .clip(SmoothCornerShape(28.dp))
                     .clickable(interactionSource = interaction, indication = null) {
                         if (!unlocking) { haptic(); unlocking = true }
                     }
@@ -388,8 +392,8 @@ fun CoverPlayPlayerLockOverlay(
                     AnimatedContent(
                         targetState = unlocking,
                         transitionSpec = {
-                            (fadeIn(tween(120)) + scaleIn(initialScale = 0.5f, animationSpec = spring(0.55f, 520f)))
-                                .togetherWith(fadeOut(tween(90)) + scaleOut(targetScale = 0.5f))
+                            (NoEnter + scaleIn(initialScale = 0.5f, animationSpec = spring(0.55f, 520f)))
+                                .togetherWith(NoExit + scaleOut(targetScale = 0.5f))
                         },
                         label = "unlockGlyph"
                     ) { open ->
@@ -416,8 +420,8 @@ fun CoverPlayPlayerLockOverlay(
 
         AnimatedVisibility(
             visible = locked && showTimer,
-            enter = fadeIn(tween(240)),
-            exit = fadeOut(tween(200)),
+            enter = springIn(),
+            exit = springOut(),
             modifier = Modifier.align(Alignment.BottomStart).padding(start = 24.dp, bottom = 24.dp)
         ) {
             Row(

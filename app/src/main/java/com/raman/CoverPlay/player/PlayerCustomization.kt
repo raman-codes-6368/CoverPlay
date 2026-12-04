@@ -1,6 +1,7 @@
 package com.raman.CoverPlay.player
 
 import android.content.Context
+import com.raman.CoverPlay.ui.theme.SmoothCornerShape
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -54,7 +56,10 @@ import androidx.compose.ui.window.DialogProperties
 import com.raman.CoverPlay.R
 import com.raman.CoverPlay.components.CoverPlaySwitch
 import com.raman.CoverPlay.settings.Playlist
+import com.raman.CoverPlay.ui.theme.CoverPlayDialog
 import com.raman.CoverPlay.ui.theme.LocalAppUiSettings
+import com.raman.CoverPlay.ui.theme.SeekbarStyle
+import com.raman.CoverPlay.ui.theme.SeekbarThumb
 import com.raman.CoverPlay.util.rememberCoverPlayHaptic
 
 private const val PC_PREFS = "coverplay_settings_v3"
@@ -195,6 +200,11 @@ private fun CoverPlayPlayerCustomizationContent() {
     val ui = LocalAppUiSettings.current
     var cfg by remember { mutableStateOf(loadPlayerCustomization(context)) }
     var editing by remember { mutableStateOf<PlayerZone?>(null) }
+    var showStylePicker by remember { mutableStateOf(false) }
+    var showThumbPicker by remember { mutableStateOf(false) }
+    fun saveSeekbar(key: String, value: String) {
+        context.getSharedPreferences(PC_PREFS, Context.MODE_PRIVATE).edit().putString(key, value).apply()
+    }
     fun update(n: PlayerCustomization) { cfg = n; savePlayerCustomization(context, n) }
 
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
@@ -220,6 +230,25 @@ private fun CoverPlayPlayerCustomizationContent() {
         CoverPlayPlayerCustomizeHeader("Seekbar")
         CoverPlayPlayerCustomizeCard {
             Column {
+                // Live preview: drag it to feel the current style and handle.
+                var demoPos by remember { mutableStateOf(38_000L) }
+                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp)) {
+                    Text("Preview", style = MaterialTheme.typography.labelMedium, color = ui.palette.textTertiary)
+                    Spacer(Modifier.height(4.dp))
+                    CoverPlaySeekbar(
+                        position = demoPos,
+                        duration = 100_000L,
+                        onValueChange = { demoPos = it.toLong() },
+                        onValueChangeFinished = {},
+                        isPlaying = true,
+                        onSurface = true
+                    )
+                }
+                CoverPlayPlayerCustomizeDivider()
+                CoverPlayPlayerCustomizeLink("Seekbar style", ui.seekbarStyle.label) { showStylePicker = true }
+                CoverPlayPlayerCustomizeDivider()
+                CoverPlayPlayerCustomizeLink("Handle", ui.seekbarThumb.label) { showThumbPicker = true }
+                CoverPlayPlayerCustomizeDivider()
                 CoverPlayPlayerCustomizeChoice("Seekbar position", SeekbarPlacement.entries, cfg.seekbarPlacement, { it.label }) { update(cfg.copy(seekbarPlacement = it)) }
                 CoverPlayPlayerCustomizeDivider()
                 CoverPlayPlayerCustomizeChoice("Play controls", TransportPlacement.entries, cfg.transportPlacement, { it.label }) { update(cfg.copy(transportPlacement = it)) }
@@ -254,12 +283,42 @@ private fun CoverPlayPlayerCustomizationContent() {
             }
         }
         Spacer(Modifier.height(12.dp))
-        Text(
-            "Seekbar shape and handle are in Appearance.",
-            style = MaterialTheme.typography.bodySmall,
-            color = ui.palette.textTertiary,
-            modifier = Modifier.padding(horizontal = 4.dp)
-        )
+    }
+
+    if (showStylePicker) {
+        CoverPlaySeekbarPickerDialog(
+            title = "Seekbar style",
+            onDismiss = { showStylePicker = false }
+        ) { dismiss ->
+            listOf(SeekbarStyle.FLAT, SeekbarStyle.THICK, SeekbarStyle.THIN, SeekbarStyle.WAVY, SeekbarStyle.SQUIGGLY, SeekbarStyle.DOTTED)
+                .chunked(2).forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+                        row.forEach { st ->
+                            CoverPlaySeekbarTile(
+                                label = st.label, selected = ui.seekbarStyle == st,
+                                style = st, thumb = ui.seekbarThumb, modifier = Modifier.weight(1f)
+                            ) { saveSeekbar("seekbar_style", st.name); dismiss() }
+                        }
+                    }
+                }
+        }
+    }
+    if (showThumbPicker) {
+        CoverPlaySeekbarPickerDialog(
+            title = "Seekbar handle",
+            onDismiss = { showThumbPicker = false }
+        ) { dismiss ->
+            SeekbarThumb.entries.chunked(2).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+                    row.forEach { th ->
+                        CoverPlaySeekbarTile(
+                            label = th.label, selected = ui.seekbarThumb == th,
+                            style = ui.seekbarStyle, thumb = th, modifier = Modifier.weight(1f)
+                        ) { saveSeekbar("seekbar_thumb", th.name); dismiss() }
+                    }
+                }
+            }
+        }
     }
 
     editing?.let { zone ->
@@ -355,7 +414,7 @@ private fun CoverPlayPlayerCustomizeHeader(title: String) {
 @Composable
 private fun CoverPlayPlayerCustomizeCard(content: @Composable () -> Unit) {
     val p = LocalAppUiSettings.current.palette
-    val shape = RoundedCornerShape(22.dp)
+    val shape = SmoothCornerShape(22.dp)
     Box(Modifier.fillMaxWidth().clip(shape).background(p.container).border(BorderStroke(1.dp, p.outlineFaint), shape)) { content() }
 }
 
@@ -423,5 +482,74 @@ private fun <T> CoverPlayPlayerCustomizeChoice(label: String, options: List<T>, 
                 )
             }
         }
+    }
+}
+
+
+@Composable
+private fun CoverPlayPlayerCustomizeLink(label: String, value: String, onClick: () -> Unit) {
+    val ui = LocalAppUiSettings.current
+    val haptic = rememberCoverPlayHaptic()
+    Row(
+        Modifier.fillMaxWidth().clickable { haptic(); onClick() }.padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(label, style = MaterialTheme.typography.bodyLarge, color = ui.palette.textPrimary, modifier = Modifier.weight(1f))
+        Text(value, style = MaterialTheme.typography.bodyMedium, color = ui.accent)
+    }
+}
+
+/** Two-column grid dialog (like Vivi's slider picker): every tile is a live preview of that option. */
+@Composable
+private fun CoverPlaySeekbarPickerDialog(
+    title: String,
+    onDismiss: () -> Unit,
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.(dismiss: () -> Unit) -> Unit
+) {
+    CoverPlayDialog(onDismiss = onDismiss, title = title) {
+        Column(
+            // No verticalScroll here: the dialog card already scrolls its body (nesting two crashed).
+            Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) { content(onDismiss) }
+    }
+}
+
+@Composable
+private fun CoverPlaySeekbarTile(
+    label: String,
+    selected: Boolean,
+    style: SeekbarStyle,
+    thumb: SeekbarThumb,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val ui = LocalAppUiSettings.current
+    val haptic = rememberCoverPlayHaptic()
+    val shape = SmoothCornerShape(20.dp)
+    Column(
+        modifier
+            .aspectRatio(1.25f)
+            .clip(shape)
+            .background(if (selected) ui.accent.copy(alpha = 0.12f) else ui.palette.containerHigh)
+            .border(BorderStroke(if (selected) 2.dp else 1.dp, if (selected) ui.accent else ui.palette.outlineFaint), shape)
+            .clickable { haptic(); onClick() }
+            .padding(horizontal = 10.dp, vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+            CoverPlaySeekbar(
+                position = 42_000L, duration = 100_000L,
+                onValueChange = {}, onValueChangeFinished = {},
+                isPlaying = true, onSurface = true,
+                styleOverride = style, thumbOverride = thumb, interactive = false
+            )
+        }
+        Text(
+            label, style = MaterialTheme.typography.labelLarge,
+            color = if (selected) ui.accent else ui.palette.textPrimary,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+        )
     }
 }

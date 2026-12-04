@@ -169,12 +169,12 @@ private fun brandColorScheme(mode: ThemeMode): ColorScheme {
     return when (mode) {
         ThemeMode.LIGHT -> lightColorScheme(
             primary = Color(0xFF4A5FA8), onPrimary = Color.White,
-            primaryContainer = Color(0xFFDCE4FF), onPrimaryContainer = Color(0xFF0F1E4D),
+            primaryContainer = Color(0xFFC6D3FF), onPrimaryContainer = Color(0xFF0A1740),
             inversePrimary = b.accent,
             secondary = Color(0xFF5A6A94), onSecondary = Color.White,
-            secondaryContainer = Color(0xFFDDE3F6), onSecondaryContainer = Color(0xFF16203D),
+            secondaryContainer = Color(0xFFCDD6F2), onSecondaryContainer = Color(0xFF101A38),
             tertiary = Color(0xFF6A5A9C), onTertiary = Color.White,
-            tertiaryContainer = Color(0xFFE9DEFF), onTertiaryContainer = Color(0xFF221648)
+            tertiaryContainer = Color(0xFFDACAFF), onTertiaryContainer = Color(0xFF1A0F40)
         ).withLadder(
             SurfaceLadder(
                 bg = Color(0xFFF1F2F8), lowest = Color.White, low = Color(0xFFF7F8FC),
@@ -188,10 +188,10 @@ private fun brandColorScheme(mode: ThemeMode): ColorScheme {
             val amoled = mode == ThemeMode.AMOLED
             darkColorScheme(
                 primary = b.accent, onPrimary = Color(0xFF1A2D63),
-                primaryContainer = Color(0xFF2A3B73), onPrimaryContainer = Color(0xFFDCE4FF),
+                primaryContainer = Color(0xFF34489A), onPrimaryContainer = Color(0xFFE4E9FF),
                 inversePrimary = Color(0xFF4A5FA8),
                 secondary = b.secondary, onSecondary = Color(0xFF1E2A4A),
-                secondaryContainer = Color(0xFF2D3858), onSecondaryContainer = Color(0xFFD5DEFA),
+                secondaryContainer = Color(0xFF3B4772), onSecondaryContainer = Color(0xFFDDE5FF),
                 tertiary = Color(0xFFC9B8F2), onTertiary = Color(0xFF2E1F5A),
                 tertiaryContainer = Color(0xFF45367A), onTertiaryContainer = Color(0xFFE9DEFF),
                 error = Color(0xFFFFB4AB), onError = Color(0xFF690005),
@@ -222,36 +222,36 @@ fun seedColorScheme(seed: Color, mode: ThemeMode): ColorScheme {
     val hue = if (hsl.s < 0.08f) 220f else h
     // Restrained saturation keeps every theme "rich but not neon": deep primaries in light, softened in dark,
     // with muted tonal containers (mint for green, and the matching soft tint for every other hue).
-    val s = hsl.s.coerceIn(0.38f, 0.80f)
+    val s = hsl.s.coerceIn(0.52f, 0.92f)
     val dark = mode != ThemeMode.LIGHT
-    val tertiaryHue = hue + 60f
+    val tertiaryHue = hue + 80f
 
     fun p(l: Float, sMul: Float = 1f) = hsl(hue, s * sMul, l)
-    fun sec(l: Float) = hsl(hue, s * 0.30f, l)
-    fun ter(l: Float) = hsl(tertiaryHue, s * 0.70f, l)
+    fun sec(l: Float) = hsl(hue, s * 0.46f, l)
+    fun ter(l: Float) = hsl(tertiaryHue, s * 0.85f, l)
 
     val ladder = surfaceLadder(hue, if (dark) 0.14f else 0.16f, mode)
     val base = if (dark) darkColorScheme() else lightColorScheme()
     val withRoles = if (dark) {
         base.copy(
-            primary = p(0.76f, 0.85f), onPrimary = p(0.16f, 0.85f),
-            primaryContainer = p(0.26f, 0.55f), onPrimaryContainer = p(0.90f, 0.80f),
+            primary = p(0.80f, 0.95f), onPrimary = p(0.12f, 0.95f),
+            primaryContainer = p(0.32f, 0.78f), onPrimaryContainer = p(0.93f, 0.90f),
             inversePrimary = p(0.34f),
             secondary = sec(0.78f), onSecondary = sec(0.20f),
-            secondaryContainer = sec(0.28f), onSecondaryContainer = sec(0.90f),
-            tertiary = ter(0.78f), onTertiary = ter(0.20f),
+            secondaryContainer = sec(0.34f), onSecondaryContainer = sec(0.92f),
+            tertiary = ter(0.80f), onTertiary = ter(0.20f),
             tertiaryContainer = ter(0.28f), onTertiaryContainer = ter(0.90f),
             error = Color(0xFFFFB4AB), onError = Color(0xFF690005),
             errorContainer = Color(0xFF93000A), onErrorContainer = Color(0xFFFFDAD6)
         )
     } else {
         base.copy(
-            primary = p(0.32f, 0.92f), onPrimary = Color.White,
-            primaryContainer = p(0.89f, 0.60f), onPrimaryContainer = p(0.13f),
+            primary = p(0.30f, 0.95f), onPrimary = Color.White,
+            primaryContainer = p(0.84f, 0.85f), onPrimaryContainer = p(0.10f),
             inversePrimary = p(0.78f, 0.85f),
             secondary = sec(0.38f), onSecondary = Color.White,
-            secondaryContainer = sec(0.90f), onSecondaryContainer = sec(0.14f),
-            tertiary = ter(0.38f), onTertiary = Color.White,
+            secondaryContainer = sec(0.84f), onSecondaryContainer = sec(0.12f),
+            tertiary = ter(0.36f), onTertiary = Color.White,
             tertiaryContainer = ter(0.90f), onTertiaryContainer = ter(0.14f),
             error = Color(0xFFBA1A1A), onError = Color.White,
             errorContainer = Color(0xFFFFDAD6), onErrorContainer = Color(0xFF410002)

@@ -185,7 +185,7 @@ fun ExpressiveTextInputDialog(
                     imeAction = ImeAction.Done,
                 ),
                 keyboardActions = KeyboardActions(onDone = { submit() }),
-                shape = RoundedCornerShape(16.dp),
+                shape = SmoothCornerShape(16.dp),
                 colors = coverPlayDialogFieldColors(),
                 modifier = Modifier.fillMaxWidth(),
             )

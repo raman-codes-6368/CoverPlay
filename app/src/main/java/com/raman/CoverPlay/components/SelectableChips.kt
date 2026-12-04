@@ -1,5 +1,6 @@
 package com.raman.CoverPlay.components
 
+import com.raman.CoverPlay.ui.theme.CoverPlayMotion
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -49,7 +50,7 @@ fun CoverPlayChip(
 
     val scale by animateFloatAsState(
         targetValue = if (pressed) 0.97f else 1f,
-        animationSpec = tween(100),
+        animationSpec = CoverPlayMotion.spatialFast(),
         label = "chipScale"
     )
 
@@ -57,13 +58,13 @@ fun CoverPlayChip(
 
     val fill by animateColorAsState(
         targetValue = if (selected) accentNow else SurfaceContainerHigh,
-        animationSpec = tween(200),
+        animationSpec = CoverPlayMotion.effectsDefault(),
         label = "chipFill"
     )
 
     val content by animateColorAsState(
         targetValue = if (selected) accentNow.onFill() else TextSecondary,
-        animationSpec = tween(200),
+        animationSpec = CoverPlayMotion.effectsDefault(),
         label = "chipContent"
     )
 
@@ -71,7 +72,7 @@ fun CoverPlayChip(
     // M3E button-group feel: unselected chips are full pills, the selected one squares off to a rounded rectangle.
     val corner by animateDpAsState(
         targetValue = if (selected) 12.dp else 20.dp,
-        animationSpec = tween(220),
+        animationSpec = CoverPlayMotion.spatialFast(),
         label = "chipCorner"
     )
     val shape = RoundedCornerShape(corner)

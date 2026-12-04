@@ -1,14 +1,29 @@
 package com.raman.CoverPlay.player
 
+import com.raman.CoverPlay.ui.theme.NoEnter
+import com.raman.CoverPlay.ui.theme.NoExit
+import com.raman.CoverPlay.ui.theme.playerControlsEnter
+import com.raman.CoverPlay.ui.theme.playerControlsExit
+import com.raman.CoverPlay.ui.theme.playerPanelEnter
+import com.raman.CoverPlay.ui.theme.playerPanelExit
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.rememberTransition
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import kotlinx.coroutines.delay
+import com.raman.CoverPlay.ui.theme.springIn
+import com.raman.CoverPlay.ui.theme.springOut
 import android.content.res.Configuration
+import com.raman.CoverPlay.ui.theme.SmoothCornerShape
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
@@ -125,40 +140,43 @@ fun CoverPlayPlayerPanel(
         BackHandler { onDismiss() }
     }
 
-    AnimatedVisibility(
-        visible = visible,
-        enter = fadeIn(CoverPlayMotion.effects(200)),
-        exit = fadeOut(CoverPlayMotion.effects(160))
-    ) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.32f))
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null
-                    ) { onDismiss() }
-            )
+    // One transition drives both the scrim and the sheet, so they can never get out of step (the old nested
+    // AnimatedVisibility pair is what made panels flash: hide, show, hide). The state starts hidden, so a
+    // panel that is composed already visible still plays its slide-in, and the content stays composed until
+    // the slide-out has finished.
+    val visibleState = remember { MutableTransitionState(false) }
+    visibleState.targetState = visible
+    val transition = rememberTransition(visibleState, label = "playerPanel")
 
-            val config = LocalConfiguration.current
-            val isLandscape = config.orientation == Configuration.ORIENTATION_LANDSCAPE
-            val sheetHeight = (config.screenHeightDp * PlayerPanelStyle.PORTRAIT_HEIGHT_FRACTION)
-                .coerceIn(PlayerPanelStyle.PORTRAIT_MIN_HEIGHT_DP, PlayerPanelStyle.PORTRAIT_MAX_HEIGHT_DP)
-                .dp
+    if (visibleState.currentState || visibleState.targetState) {
+        val config = LocalConfiguration.current
+        val isLandscape = config.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val sheetHeight = (config.screenHeightDp * PlayerPanelStyle.PORTRAIT_HEIGHT_FRACTION)
+            .coerceIn(PlayerPanelStyle.PORTRAIT_MIN_HEIGHT_DP, PlayerPanelStyle.PORTRAIT_MAX_HEIGHT_DP)
+            .dp
 
-            AnimatedVisibility(
-                visible = visible,
-                enter = if (isLandscape) {
-                    slideInHorizontally(animationSpec = CoverPlayMotion.spatialDefault()) { it } + fadeIn(CoverPlayMotion.effects(180))
-                } else {
-                    slideInVertically(animationSpec = CoverPlayMotion.spatialDefault()) { it } + fadeIn(CoverPlayMotion.effects(180))
-                },
-                exit = if (isLandscape) {
-                    slideOutHorizontally(animationSpec = CoverPlayMotion.exit(240)) { it } + fadeOut(CoverPlayMotion.effects(160))
-                } else {
-                    slideOutVertically(animationSpec = CoverPlayMotion.exit(240)) { it } + fadeOut(CoverPlayMotion.effects(160))
-                },
+        Box(modifier = Modifier.fillMaxSize().imePadding()) {
+            transition.AnimatedVisibility(
+                visible = { it },
+                enter = fadeIn(tween(200)),
+                exit = fadeOut(tween(180))
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.32f))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) { onDismiss() }
+                )
+            }
+
+            transition.AnimatedVisibility(
+                visible = { it },
+                // The sheet slides in from its edge and slides back out; no fade.
+                enter = playerPanelEnter(isLandscape),
+                exit = playerPanelExit(isLandscape),
                 modifier = if (isLandscape) {
                     Modifier
                         .align(Alignment.CenterEnd)
@@ -363,19 +381,19 @@ fun CoverPlayPlayerPanelChip(
 
     val fill by animateColorAsState(
         targetValue = if (selected) accent else PlayerPanelStyle.raised,
-        animationSpec = tween(180),
+        animationSpec = CoverPlayMotion.effectsDefault(),
         label = "panelChipFill"
     )
 
     val ink by animateColorAsState(
         targetValue = if (selected) accent.onFill() else PlayerPanelStyle.textSecondary,
-        animationSpec = tween(180),
+        animationSpec = CoverPlayMotion.effectsDefault(),
         label = "panelChipInk"
     )
 
     Box(
         Modifier
-            .clip(RoundedCornerShape(CoverPlayTokens.Radius.full))
+            .clip(SmoothCornerShape(CoverPlayTokens.Radius.full))
             .background(fill)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -426,7 +444,7 @@ private fun CoverPlayPlayerPanelRow(
 
     val press by animateFloatAsState(
         targetValue = if (pressed) 1f else 0f,
-        animationSpec = tween(100),
+        animationSpec = CoverPlayMotion.spatialFast(),
         label = "rowPress"
     )
 
@@ -556,7 +574,7 @@ fun CoverPlayPlayerPanelOptionRow(
 
     val fill by animateColorAsState(
         targetValue = if (selected) lerp(PlayerPanelStyle.card, accent, 0.22f) else PlayerPanelStyle.card,
-        animationSpec = tween(180),
+        animationSpec = CoverPlayMotion.effectsDefault(),
         label = "optFill"
     )
     val shape = rememberCoverPlayMorphingShape(active = selected, restPercent = 30f, activePercent = 50f)
@@ -628,4 +646,22 @@ fun CoverPlayPlayerPanelOptionRow(
             )
         }
     }
+}
+
+/**
+ * Keeps a player sheet composed while it slides out. Show the sheet with `show`, build it from `content(visible)`
+ * and pass `visible` straight to [CoverPlayPlayerPanel]; the sheet's own state (search text, results...) is created
+ * when it opens and dropped shortly after it has finished sliding away.
+ */
+@Composable
+fun PlayerSheetPresence(show: Boolean, content: @Composable (visible: Boolean) -> Unit) {
+    var present by remember { mutableStateOf(show) }
+    if (show && !present) present = true
+    LaunchedEffect(show) {
+        if (!show) {
+            delay(380)
+            present = false
+        }
+    }
+    if (present) content(show)
 }

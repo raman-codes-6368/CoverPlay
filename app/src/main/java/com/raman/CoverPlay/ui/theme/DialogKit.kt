@@ -140,7 +140,7 @@ fun CoverPlayDialogActionRow(
         if (pressed) 0.98f else 1f, spring(Spring.DampingRatioNoBouncy, Spring.StiffnessMedium), label = "actionRowScale"
     )
     val tone = if (destructive) BrandRed else ui.accent
-    val shape = RoundedCornerShape(CoverPlayTokens.Radius.compactCard)
+    val shape = SmoothCornerShape(CoverPlayTokens.Radius.compactCard)
     Row(
         modifier
             .fillMaxWidth()
@@ -204,7 +204,7 @@ fun CoverPlayDialogQuickTile(
     Column(
         modifier
             .graphicsLayer { scaleX = scale; scaleY = scale }
-            .clip(RoundedCornerShape(CoverPlayTokens.Radius.compactCard))
+            .clip(SmoothCornerShape(CoverPlayTokens.Radius.compactCard))
             .clickable(interactionSource = source, indication = null, role = Role.Button, onClick = onClick)
             .padding(vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally
@@ -213,7 +213,7 @@ fun CoverPlayDialogQuickTile(
             Modifier
                 .fillMaxWidth()
                 .height(60.dp)
-                .clip(RoundedCornerShape(20.dp))
+                .clip(SmoothCornerShape(20.dp))
                 .background(ui.palette.containerHighest.copy(alpha = if (pressed) 1f else 0.78f)),
             contentAlignment = Alignment.Center
         ) {

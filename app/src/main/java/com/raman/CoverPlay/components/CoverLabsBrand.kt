@@ -1,6 +1,7 @@
 package com.raman.CoverPlay.components
 
 import android.content.Intent
+import com.raman.CoverPlay.ui.theme.SmoothCornerShape
 import android.net.Uri
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -70,7 +71,7 @@ fun CoverLabsMadeBy(modifier: Modifier = Modifier, showTagline: Boolean = true, 
     val p = LocalAppUiSettings.current.palette
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(16.dp))
+            .clip(SmoothCornerShape(16.dp))
             .then(if (clickable) Modifier.clickable { openCoverLabs(context) } else Modifier)
             .padding(horizontal = 20.dp, vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally

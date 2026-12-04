@@ -7,6 +7,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -49,10 +51,11 @@ import androidx.compose.foundation.border
 @Composable
 fun coverPlayTonalFill(): Color {
     val s = LocalAppUiSettings.current
+    // Contrasting tonal container: clearly tinted by the theme accent in both light and dark.
     return if (s.palette.isDark) {
-        lerp(s.palette.containerHigh, s.accent, 0.18f)
+        lerp(s.palette.containerHighest, s.accent, 0.30f)
     } else {
-        s.palette.containerHighest
+        lerp(s.palette.containerHighest, s.accent, 0.22f)
     }
 }
 
@@ -67,25 +70,30 @@ fun CoverPlayTonalSurface(
     val haptic = rememberCoverPlayHaptic()
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
-    val shape = rememberCoverPlayMorphingShape(active = pressed || selected, restPercent = 50f, activePercent = 32f)
+    // M3E rounded square (like the Open / Rescan buttons): relaxes toward a circle while pressed. No outline.
+    val cornerPercent by animateFloatAsState(
+        targetValue = if (pressed) 50f else 34f,
+        animationSpec = CoverPlayMotion.spatialFast(),
+        label = "tonalCorner"
+    )
+    val shape = RoundedCornerShape(percent = cornerPercent.toInt().coerceIn(0, 50))
     val fill by animateColorAsState(
-        targetValue = if (selected) s.accent else coverPlayTonalFill(),
-        animationSpec = CoverPlaySprings.effects(),
+        targetValue = if (selected) s.accent else com.raman.CoverPlay.navigation.navSurfaceTone(s.palette.containerHigh, s.accent),
+        animationSpec = CoverPlayMotion.effectsDefault(),
         label = "tonalFill"
     )
     val scale by animateFloatAsState(
         targetValue = if (pressed) 0.92f else 1f,
-        animationSpec = CoverPlaySprings.spatial(),
+        animationSpec = CoverPlayMotion.spatialFast(),
         label = "tonalScale"
     )
-    val outlineColor = if (s.palette.isDark) s.palette.outlineFaint else s.palette.outlineMedium.copy(alpha = 0.45f)
 
     Box(
         modifier = modifier
             .graphicsLayer { scaleX = scale; scaleY = scale }
+            .shadow(4.dp, shape, clip = false, ambientColor = Color.Black.copy(alpha = 0.18f), spotColor = Color.Black.copy(alpha = 0.32f))
             .clip(shape)
             .background(fill)
-            .border(1.dp, if (selected) s.accent else outlineColor, shape)
             .clickable(interactionSource = source, indication = null, role = Role.Button) { haptic(); onClick() },
         contentAlignment = Alignment.Center,
         content = content
@@ -129,15 +137,13 @@ fun CoverPlaySearchField(
 ) {
     val s = LocalAppUiSettings.current
     val p = s.palette
-    val outlineColor = if (p.isDark) p.outlineFaint else p.outlineMedium.copy(alpha = 0.45f)
 
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .height(42.dp)
+            .height(38.dp)
             .clip(CircleShape)
-            .background(coverPlayTonalFill())
-            .border(1.dp, outlineColor, CircleShape)
+            .background(com.raman.CoverPlay.navigation.navSurfaceTone(p.containerHigh, s.accent))
             .padding(start = 14.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

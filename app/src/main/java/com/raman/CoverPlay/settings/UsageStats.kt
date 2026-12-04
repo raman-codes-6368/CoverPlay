@@ -1,6 +1,9 @@
 package com.raman.CoverPlay.settings
 
+import com.raman.CoverPlay.ui.theme.NoEnter
+import com.raman.CoverPlay.ui.theme.NoExit
 import android.content.Context
+import com.raman.CoverPlay.ui.theme.SmoothCornerShape
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
@@ -9,8 +12,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -197,8 +198,8 @@ fun CoverPlayUsageStatsSection(modifier: Modifier = Modifier, embedded: Boolean 
 
             AnimatedVisibility(
                 visible = isExpanded,
-                enter = fadeIn(tween(250)) + expandVertically(spring(dampingRatio = 0.75f, stiffness = 420f)),
-                exit = fadeOut(tween(180)) + shrinkVertically(spring(dampingRatio = 1f, stiffness = 500f))
+                enter = NoEnter + expandVertically(spring(dampingRatio = 0.75f, stiffness = 420f)),
+                exit = NoExit + shrinkVertically(spring(dampingRatio = 1f, stiffness = 500f))
             ) {
                 Column(Modifier.padding(top = 18.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
@@ -226,7 +227,7 @@ fun CoverPlayUsageStatsSection(modifier: Modifier = Modifier, embedded: Boolean 
                     Spacer(Modifier.height(16.dp))
 
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
-                        CoverPlayStatTile("Daily avg", fmtSpent(avg), accent.copy(alpha = 0.16f), RoundedCornerShape(28.dp), Modifier.weight(1f))
+                        CoverPlayStatTile("Daily avg", fmtSpent(avg), accent.copy(alpha = 0.16f), SmoothCornerShape(28.dp), Modifier.weight(1f))
                         CoverPlayStatTile("This week", fmtSpent(weekTotal), hi.copy(alpha = 0.18f), RoundedCornerShape(topStart = 28.dp, topEnd = 10.dp, bottomEnd = 28.dp, bottomStart = 10.dp), Modifier.weight(1f))
                         CoverPlayStatTile("Best day", fmtSpent(best), s.secondaryAccent.copy(alpha = 0.18f), RoundedCornerShape(topStart = 10.dp, topEnd = 28.dp, bottomEnd = 10.dp, bottomStart = 28.dp), Modifier.weight(1f))
                     }
@@ -351,7 +352,7 @@ private fun CoverPlayUsageCardShell(
             modifier = modifier
                 .padding(horizontal = 20.dp, vertical = 4.dp)
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(32.dp))
+                .clip(SmoothCornerShape(32.dp))
                 .background(fill)
                 .animateContentSize(spring(dampingRatio = 0.8f, stiffness = 500f))
                 .androidxClickable(onClick),

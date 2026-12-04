@@ -46,7 +46,7 @@ private const val KEY_SEEKBAR_THUMB       = "seekbar_thumb"
 private const val KEY_APP_FONT            = "app_font"
 
 enum class SeekbarStyle(val label: String) {
-    SQUIGGLY("Squiggly"), WAVY("Wavy"), FLAT("Line"), THICK("Bold"), DOTTED("Dots")
+    SQUIGGLY("Squiggly"), WAVY("Wavy"), FLAT("Line"), THICK("Bold"), DOTTED("Dots"), THIN("Thin")
 }
 
 enum class SeekbarThumb(val label: String) {

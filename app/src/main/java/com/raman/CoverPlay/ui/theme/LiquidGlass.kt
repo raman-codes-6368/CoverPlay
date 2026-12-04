@@ -357,7 +357,7 @@ fun CoverPlayGlassRow(
     onClick: () -> Unit,
     selected: Boolean,
     modifier: Modifier = Modifier,
-    shape: Shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
+    shape: Shape = SmoothCornerShape(20.dp),
     content: @Composable BoxScope.() -> Unit
 ) {
     val accent = LocalAppUiSettings.current.accent

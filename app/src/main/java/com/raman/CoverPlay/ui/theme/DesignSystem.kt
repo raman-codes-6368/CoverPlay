@@ -264,25 +264,9 @@ fun Modifier.aliveClickable(
         }
 }
 
-@Composable
-fun Modifier.staggerIn(index: Int, stepMs: Int = 45): Modifier {
-    var shown by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        delay((index.coerceAtLeast(0) % 8) * stepMs.toLong())
-        shown = true
-    }
-    val p by animateFloatAsState(
-        targetValue = if (shown) 1f else 0f,
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = 260f),
-        label = "stagger"
-    )
-    return this.graphicsLayer {
-        alpha = p.coerceIn(0f, 1f)
-        val sc = 0.90f + 0.10f * p
-        scaleX = sc; scaleY = sc
-        translationY = (1f - p) * 36f
-    }
-}
+/** Items stay fully opaque and static: no per-item entrance replay while scrolling (was a jitter source). */
+@Suppress("UNUSED_PARAMETER")
+fun Modifier.staggerIn(index: Int, stepMs: Int = 45): Modifier = this
 
 @Composable
 fun Modifier.floating(amplitudeDp: Float = 3f, periodMs: Int = 3200): Modifier {
@@ -294,7 +278,7 @@ fun Modifier.floating(amplitudeDp: Float = 3f, periodMs: Int = 3200): Modifier {
 @Composable
 fun CoverPlayCinematicPanel(
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(20.dp),
+    shape: Shape = SmoothCornerShape(20.dp),
     @Suppress("UNUSED_PARAMETER") elevation: Dp = 0.dp,
     strong: Boolean = true,
     overVideo: Boolean = true,
@@ -334,7 +318,7 @@ fun rememberCoverPlayPressScale(
 @Composable
 fun CoverPlayGlassSurface(
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(16.dp),
+    shape: Shape = SmoothCornerShape(16.dp),
     strong: Boolean = false,
     overVideo: Boolean = false,
     selected: Boolean = false,
@@ -481,33 +465,45 @@ internal fun ExpressiveDialogWindow(
 ) {
     val overVideo = LocalOverVideo.current
     val blurActive = rememberCoverPlayWindowBlurActive()
+    var shown by remember { mutableStateOf(false) }
+    val dismissScope = androidx.compose.runtime.rememberCoroutineScope()
+    // Springs the card out first, then tells the caller. Back press and scrim taps go through here.
+    val requestDismiss: () -> Unit = {
+        if (shown) {
+            shown = false
+            dismissScope.launch {
+                kotlinx.coroutines.delay(120)
+                onDismiss()
+            }
+        }
+    }
     Dialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = requestDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
-        CoverPlayDialogBackdrop(blurRadius = 32, dim = if (blurActive) 0.32f else 0.55f)
+        CoverPlayDialogBackdrop(blurRadius = 16, dim = if (blurActive) 0.36f else 0.55f)
         CompositionLocalProvider(LocalGlassHaze provides null, LocalGlassBackdrop provides null) {
             val body: @Composable () -> Unit = {
-                var shown by remember { mutableStateOf(false) }
                 LaunchedEffect(Unit) { shown = true }
+                // No fade: the card pops in on a bouncy spatial spring and springs back out.
+                // Over the video (player dialogs) the card just fades; elsewhere it springs in.
                 val progress by animateFloatAsState(
                     targetValue = if (shown) 1f else 0f,
-                    animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+                    animationSpec = if (overVideo) androidx.compose.animation.core.tween(150, easing = androidx.compose.animation.core.LinearEasing)
+                    else if (shown) spring(0.82f, 900f) else spring(1f, 1800f),
                     label = "dialogIn"
-                )
-                val fade by animateFloatAsState(
-                    targetValue = if (shown) 1f else 0f,
-                    animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
-                    label = "dialogFade"
                 )
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .pointerInput(Unit) { detectTapGestures { onDismiss() } }
+                        .pointerInput(Unit) { detectTapGestures { requestDismiss() } }
                         .graphicsLayer {
-                            alpha = fade.coerceIn(0f, 1f)
-                            val sc = 0.90f + 0.10f * progress
-                            scaleX = sc; scaleY = sc
+                            if (!overVideo) {
+                                val sc = (0.88f + 0.12f * progress).coerceAtLeast(0.01f)
+                                scaleX = sc; scaleY = sc
+                                translationY = (1f - progress) * 16.dp.toPx()
+                            }
+                            alpha = progress.coerceIn(0f, 1f)
                         },
                     contentAlignment = Alignment.Center
                 ) { card() }
@@ -533,7 +529,7 @@ private fun CoverPlayDialogShell(
             contentAlignment = Alignment.Center
         ) {
             Surface(
-                shape = RoundedCornerShape(47.dp),
+                shape = SmoothCornerShape(47.dp),
                 color = expressiveDialogContainer(),
                 modifier = modifier
                     .heightIn(max = maxHeight)
@@ -1027,18 +1023,18 @@ fun CoverPlayButton(
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.98f else 1f,
-        animationSpec = tween(100), label = "btnScale"
+        targetValue = if (pressed) 0.90f else 1f,
+        animationSpec = CoverPlaySprings.spatial(), label = "btnScale"
     )
     val haptic = rememberCoverPlayHaptic()
-    val shape = rememberCoverPlayMorphingShape(active = pressed, restPercent = 50f, activePercent = 40f)
+    val shape = rememberCoverPlayMorphingShape(active = pressed, restPercent = 50f, activePercent = 24f)
     val fill = if (enabled) accent else settings.palette.surfaceRaisedAlt
     val content = if (enabled) accent.onFill() else settings.palette.textTertiary
 
     CompositionLocalProvider(LocalContentColor provides content) {
         Box(
             modifier = modifier
-                .defaultMinSize(minWidth = 64.dp)
+                .defaultMinSize(minWidth = 96.dp)
                 .height(CoverPlayDimens.buttonHeight)
                 .graphicsLayer { scaleX = scale; scaleY = scale }
                 .clip(shape)
@@ -1051,7 +1047,7 @@ fun CoverPlayButton(
                     interactionSource = interaction, indication = null,
                     enabled = enabled, role = Role.Button
                 ) { haptic(); onClick() }
-                .padding(horizontal = 24.dp),
+                .padding(horizontal = 28.dp),
             contentAlignment = Alignment.Center
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
@@ -1061,7 +1057,7 @@ fun CoverPlayButton(
                 }
                 Text(
                     text = text,
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.sp),
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.sp),
                     color = content
                 )
             }
@@ -1189,14 +1185,22 @@ fun CoverPlayBrandMark(
 ) {
     val ui = LocalAppUiSettings.current
     val accent = ui.accent
-    val highlight = ui.highlight
     val tile = accent
-    val fill = Brush.linearGradient(listOf(tile, tile))
+    val fill = Brush.linearGradient(listOf(tile.copy(alpha = 0.95f), tile))
+    val clock = LocalShapeRotation.current
+    val shape = CoverPlayMaterialShapes.cookie9()
+
     Box(
         modifier = modifier.size(size),
         contentAlignment = Alignment.Center
     ) {
-        Box(Modifier.fillMaxSize().clip(RoundedCornerShape(size * 0.30f)).background(fill))
+        Box(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer { rotationZ = clock.value }
+                .clip(shape)
+                .background(fill)
+        )
         Icon(
             painter = painterResource(R.drawable.ic_play_custom),
             contentDescription = "CoverPlay",
@@ -1539,7 +1543,7 @@ fun CoverPlayBloomPlayButton(
             AnimatedContent(
                 targetState = isPlaying,
                 transitionSpec = {
-                    (scaleIn(spring(0.7f, 400f)) + fadeIn()).togetherWith(scaleOut(spring(0.7f, 400f)) + fadeOut())
+                    (scaleIn(spring(0.7f, 400f)) + NoEnter).togetherWith(scaleOut(spring(0.7f, 400f)) + NoExit)
                 },
                 label = "playPauseMorph"
             ) { playing ->
@@ -1610,8 +1614,8 @@ fun CoverPlayBloomColorSwatch(
         ) {
             androidx.compose.animation.AnimatedVisibility(
                 visible = selected,
-                enter = fadeIn(tween(150)),
-                exit = fadeOut(tween(120))
+                enter = springIn(),
+                exit = springOut()
             ) {
                 Icon(
                     painter = painterResource(R.drawable.ic_check_custom),
@@ -1632,7 +1636,7 @@ fun CoverPlayPetalBloomDecoration(modifier: Modifier = Modifier, alpha: Float = 
 @Composable
 fun CoverPlaySolidSurface(
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(16.dp),
+    shape: Shape = SmoothCornerShape(16.dp),
     withAccentGlow: Boolean = false,
     content: @Composable BoxScope.() -> Unit
 ) {
@@ -1654,7 +1658,7 @@ fun CoverPlaySolidSurface(
 fun CoverPlayImageCard(
     painter: Painter,
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(32.dp),
+    shape: Shape = SmoothCornerShape(32.dp),
     contentDescription: String? = null
 ) {
     Surface(
@@ -1675,7 +1679,7 @@ fun CoverPlayImageCard(
 @Composable
 fun CoverPlayFrostedSurface(
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(16.dp),
+    shape: Shape = SmoothCornerShape(16.dp),
     content: @Composable BoxScope.() -> Unit
 ) {
     CoverPlayGlassSurface(modifier = modifier, shape = shape, content = content)
@@ -1706,7 +1710,7 @@ fun CoverPlayListItem(
         modifier = modifier
             .fillMaxWidth()
             .graphicsLayer { scaleX = scale; scaleY = scale },
-        shape = RoundedCornerShape(16.dp),
+        shape = SmoothCornerShape(16.dp),
         color = bg
     ) {
         Row(
@@ -1795,7 +1799,7 @@ fun CoverPlayControlSheetRow(
     val palette = LocalAppUiSettings.current.palette
     CoverPlayGlassSurface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(CoverPlayTokens.Radius.card),
+        shape = SmoothCornerShape(CoverPlayTokens.Radius.card),
         onClick = onClick
     ) {
         Row(
@@ -1834,7 +1838,7 @@ fun CoverPlayControlSheetGridItem(
     val accent = LocalAppUiSettings.current.accent
     CoverPlayGlassSurface(
         modifier = Modifier.fillMaxWidth().height(64.dp),
-        shape = RoundedCornerShape(18.dp),
+        shape = SmoothCornerShape(18.dp),
         selected = active,
         onClick = onClick
     ) {

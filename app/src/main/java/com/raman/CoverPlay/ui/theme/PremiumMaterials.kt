@@ -125,7 +125,7 @@ fun Modifier.blurCard(
 @Composable
 fun CoverPlaySolidCard(
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(CoverPlayTokens.Radius.card),
+    shape: Shape = SmoothCornerShape(CoverPlayTokens.Radius.card),
     onClick: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
     selected: Boolean = false,
@@ -167,7 +167,7 @@ fun CoverPlaySolidCard(
 @Composable
 fun CoverPlayBlurCard(
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(24.dp),
+    shape: Shape = SmoothCornerShape(24.dp),
     radius: Dp = 28.dp,
     tintAlpha: Float = 0.72f,
     onClick: (() -> Unit)? = null,

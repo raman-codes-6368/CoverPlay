@@ -124,7 +124,7 @@ object CoverPlayDimens {
     val settingsRowHeight = 76.dp
     val iconContainer = 40.dp
     val iconContainerLarge = 48.dp
-    val buttonHeight = 52.dp
+    val buttonHeight = 56.dp
     val minTouchTarget = 48.dp
     val navHeight = 76.dp
     val navHorizontalPadding = 20.dp
@@ -161,16 +161,16 @@ object CoverPlayBaseTokens {
 }
 
 object CoverPlayShapeTokens {
-    val card = RoundedCornerShape(CoverPlayTokens.Radius.card)
-    val compactCard = RoundedCornerShape(CoverPlayTokens.Radius.compactCard)
-    val sheet = RoundedCornerShape(CoverPlayTokens.Radius.sheet)
-    val dialog = RoundedCornerShape(CoverPlayTokens.Radius.largeCard)
-    val button = RoundedCornerShape(CoverPlayTokens.Radius.control)
+    val card = SmoothCornerShape(CoverPlayTokens.Radius.card)
+    val compactCard = SmoothCornerShape(CoverPlayTokens.Radius.compactCard)
+    val sheet = SmoothCornerShape(CoverPlayTokens.Radius.sheet)
+    val dialog = SmoothCornerShape(CoverPlayTokens.Radius.largeCard)
+    val button = SmoothCornerShape(CoverPlayTokens.Radius.control)
     val chip = CircleShape
-    val poster = RoundedCornerShape(CoverPlayTokens.Radius.thumbnail)
+    val poster = SmoothCornerShape(CoverPlayTokens.Radius.thumbnail)
     val avatar = CircleShape
-    val playerPanel = RoundedCornerShape(CoverPlayTokens.Radius.sheet)
-    val navItemShape = RoundedCornerShape(16.dp)
+    val playerPanel = SmoothCornerShape(CoverPlayTokens.Radius.sheet)
+    val navItemShape = SmoothCornerShape(16.dp)
 }
 
 object CoverPlaySpacingTokens {

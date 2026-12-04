@@ -1,6 +1,9 @@
 package com.raman.CoverPlay.onboarding
 
+import com.raman.CoverPlay.ui.theme.NoEnter
+import com.raman.CoverPlay.ui.theme.NoExit
 import android.content.Context
+import com.raman.CoverPlay.ui.theme.SmoothCornerShape
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -13,8 +16,6 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
@@ -95,8 +96,8 @@ import kotlin.math.sin
 
 object TutorialPrefs {
     private const val PREFS = "coverplay_tutorial"
-    private const val KEY_APP = "app_tour_seen_v1"
-    private const val KEY_PLAYER = "player_tour_seen_v1"
+    private const val KEY_APP = "app_tour_seen_v2"
+    private const val KEY_PLAYER = "player_tour_seen_v2"
 
     private fun p(c: Context) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
@@ -108,7 +109,7 @@ object TutorialPrefs {
     fun resetPlayer(c: Context) = p(c).edit().putBoolean(KEY_PLAYER, false).apply()
 }
 
-private enum class Art { HERO, NAV, LIST, SWIPE, DOUBLE_TAP, PINCH, HOLD, CONTROLS, LOCK }
+private enum class Art { HERO, NAV, LIST, SWIPE, DOUBLE_TAP, PINCH, HOLD, CONTROLS, SEEKBAR, LOCK }
 
 private data class TourStep(
     val emoji: String,
@@ -123,23 +124,23 @@ private object TourContent {
     val app = listOf(
         TourStep(
             "🎬", "WELCOME", "Welcome to CoverPlay",
-            "A fast, private, beautiful player for the videos already on your phone. No accounts, no ads, no drama.",
+            "A fast, private, beautiful player for the videos on your phone and the ones on your network. No accounts, no ads, no drama.",
             "Popcorn not included. Yet.", Art.HERO
         ),
         TourStep(
             "🧭", "NAVIGATE", "Four tabs. Zero confusion.",
-            "Home, Folders, Playlists and Settings live in the bar at the bottom. It shrinks out of your way while you scroll and grows back when you scroll up.",
+            "Home, Stream, Playlists and Settings live in the bar at the bottom. Tap a tab to switch. The bar tucks away while you scroll down and returns when you scroll up. In Settings, Navigation you can make it floating or docked, show or hide labels, change the indicator shape and bar size, and tune the glass blur.",
             "Even Frodo found the way with fewer maps.", Art.NAV
         ),
         TourStep(
-            "🏠", "HOME", "Pick up right where you left off",
-            "Home keeps your recent videos with resume progress, quick filters, and a Stream-a-link button for playing straight from a URL. Tap the magnifier to search anything.",
+            "🏠", "HOME", "Everything starts on Home",
+            "Your recent videos with resume progress, your folders, quick filters and search all live here. Open a folder, then use the sort and layout button to switch between list and grid.",
             "Winter isn't coming. Your watchlist is.", Art.LIST
         ),
         TourStep(
-            "📁", "FOLDERS", "Every folder, found automatically",
-            "CoverPlay scans your storage and groups videos by folder. Open one, then use the sort and layout button to switch between list and grid.",
-            "Marie Kondo would approve.", Art.LIST
+            "📡", "STREAM", "Play from a link or your own server",
+            "Paste a video URL, or connect to an SMB, FTP or WebDAV server and browse it like any other folder. Saved connections are one tap away, and every video opens in the same player.",
+            "Your NAS called. It wants to be watched.", Art.LIST
         ),
         TourStep(
             "✋", "LONG-PRESS", "Long-press for superpowers",
@@ -153,8 +154,8 @@ private object TourContent {
         ),
         TourStep(
             "🎨", "PERSONALIZE", "Make it unmistakably yours",
-            "Pick one of five themes, light or dark, and let the launcher icon follow along. Playback speed, seek length, gestures, history and more are all in Settings.",
-            "Iris you'd pick a theme already.", Art.NAV
+            "In Settings, Appearance choose System, Light, Dark or pure-black AMOLED, turn on Material You to borrow your wallpaper colors, or pick a color theme and an accent color. You can also change the app font, text size, compact lists, and switch between Smooth premium and Simple & fast motion.",
+            "Pick a color. Drip responsibly.", Art.NAV
         ),
         TourStep(
             "🤫", "SECRETS", "Psst. There are secrets.",
@@ -166,17 +167,17 @@ private object TourContent {
     val player = listOf(
         TourStep(
             "🍿", "PLAYER", "Welcome to the theatre",
-            "Tap anywhere on the video to show or hide the controls. Everything below works with your fingers, no menus needed.",
+            "Tap anywhere on the video to show or hide the controls. They stay put while a panel is open and hide on their own a few seconds after you stop touching them. Almost everything works with your fingers, no menus needed.",
             "Lights. Camera. Fingers.", Art.HERO
         ),
         TourStep(
             "☀️", "SWIPE", "Slide for light and sound",
-            "Swipe up or down on the left half for brightness and on the right half for volume, which goes all the way to 200% boost. A capsule slider shows the level on the opposite side so your thumb never hides it.",
+            "Swipe up or down on the left half for brightness and on the right half for volume, which goes all the way to 200% boost. A capsule slider shows the level on the opposite side so your thumb never hides it. Prefer them the other way round? Turn on Swap brightness & volume in Player Customization.",
             "This one goes to 11. Actually, 200.", Art.SWIPE
         ),
         TourStep(
             "⏩", "DOUBLE-TAP", "Double-tap to skip",
-            "Double-tap the left side to jump back and the right side to jump ahead. Keep tapping to stack skips. Double-tap the middle to play or pause. Skip length and the middle tap are in Settings.",
+            "Double-tap the left side to jump back and the right side to jump ahead. Keep tapping to stack skips. Double-tap the middle to play or pause. You can also drag left or right to scrub. Skip length and the middle tap are in Settings.",
             "Skip the boring bit. We won't tell.", Art.DOUBLE_TAP
         ),
         TourStep(
@@ -186,22 +187,32 @@ private object TourContent {
         ),
         TourStep(
             "🚀", "HOLD", "Hold for fast forward",
-            "Press and hold anywhere to watch at 2× (you can change the speed in Settings) while your finger is down. Let go and normal speed returns instantly.",
+            "Press and hold anywhere to watch at 2× (change the speed in Settings) while your finger is down. Let go and normal speed returns instantly.",
             "Gotta go fast.", Art.HOLD
         ),
         TourStep(
-            "🎛️", "CONTROLS", "Everything else is one tap away",
-            "Browse, subtitles and audio tracks sit bottom-left. Speed, aspect ratio and rotate sit bottom-right. Picture in picture, lock and playback settings live top-right. Move any of them in Settings, Player Customization.",
-            "Behind the sliders lives the good stuff.", Art.CONTROLS
+            "🎛️", "CONTROLS", "Your buttons, your layout",
+            "Picture in picture and Playback settings sit top-right, with the playlist button bottom-left and rotate bottom-right. Landscape adds lock, subtitles, audio track, speed and aspect ratio. Tap Playback settings to open the panel: repeat, shuffle, background play, mute, A–B loop, sleep timer, mirror, audio only, speed and pitch, frame step, screenshot, audio tracks, subtitles and media info.",
+            "Everything is one tap away.", Art.CONTROLS
+        ),
+        TourStep(
+            "🧩", "CUSTOMIZE", "Rearrange it all",
+            "In Settings, Player Customization lets you move any button to any corner or the screen edges and change button size, title, hide time, hold speed and the swipe-to-seek range. It is also where you pick the seekbar style and handle, and whether the seekbar sits above or below the buttons.",
+            "Feng shui, but for buttons.", Art.CONTROLS
+        ),
+        TourStep(
+            "🎚️", "SEEKBAR", "Scrub with a preview",
+            "Drag the seekbar to scrub and a live thumbnail follows your finger, with chapter titles when the video has them. Tap the time on the right to switch between total and remaining time. Choose Line, Bold, Thin, Wavy, Squiggly or Dots, and a Circle, Bar, Diamond or Cookie handle, in Player Customization.",
+            "Wavy is a lifestyle.", Art.SEEKBAR
         ),
         TourStep(
             "🔒", "LOCK", "Lock it, pocket it",
-            "Tap the lock to freeze every gesture and button, perfect for little fingers. Tap the screen once to reveal the unlock button.",
+            "Tap the lock button to freeze every gesture and button, perfect for little fingers. Tap the screen once to reveal the unlock button and a small timer.",
             "Toddler-proof. Mostly.", Art.LOCK
         ),
         TourStep(
             "▶️", "RESUME", "It remembers for you",
-            "Close a video and CoverPlay saves your spot. Next time, it offers to resume. Autoplay and loop can be switched on in Settings.",
+            "Close a video and CoverPlay saves your spot. Next time it offers to pick up where you left off, or start over. Background play and loop can be switched on in Settings, Playback Engine, or from the Playback settings panel.",
             "Just one more episode. Sure.", Art.HERO
         )
     )
@@ -268,7 +279,6 @@ private fun CoverPlayTourDialog(steps: List<TourStep>, finishLabel: String, onFi
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .graphicsLayer { alpha = appear }
                     .pointerInput(Unit) { detectTapGestures { } }
                     .pointerInput(index) {
                         var total = 0f
@@ -289,11 +299,11 @@ private fun CoverPlayTourDialog(steps: List<TourStep>, finishLabel: String, onFi
                         .widthIn(max = if (landscape) 660.dp else 420.dp)
                         .fillMaxWidth()
                         .graphicsLayer {
-                            val sc = 0.9f + 0.1f * pop
+                            val sc = (0.72f + 0.28f * pop).coerceAtLeast(0.01f)
                             scaleX = sc; scaleY = sc
                             translationY = (1f - pop) * 60f
                         }
-                        .clip(RoundedCornerShape(32.dp))
+                        .clip(SmoothCornerShape(32.dp))
                         .background(cardColor)
                 ) {
                     Column(
@@ -336,13 +346,10 @@ private fun CoverPlayTourDialog(steps: List<TourStep>, finishLabel: String, onFi
                         AnimatedContent(
                             targetState = index,
                             transitionSpec = {
-                                val d = dir
-                                val emph = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
-                                (slideInHorizontally(tween(420, easing = emph)) { it * d / 4 } +
-                                        fadeIn(tween(320, delayMillis = 60)) +
-                                        scaleIn(initialScale = 0.96f, animationSpec = tween(420, easing = emph))) togetherWith
-                                        (slideOutHorizontally(tween(260)) { -it * d / 4 } + fadeOut(tween(160)) +
-                                                scaleOut(targetScale = 0.98f, animationSpec = tween(260)))
+                                // Simple: a quick crossfade, no slide or scale.
+                                (androidx.compose.animation.fadeIn(tween(160, delayMillis = 70, easing = LinearEasing)) togetherWith
+                                        androidx.compose.animation.fadeOut(tween(70, easing = LinearEasing)))
+                                    .using(androidx.compose.animation.SizeTransform(clip = false) { _, _ -> androidx.compose.animation.core.snap() })
                             },
                             label = "tourStep"
                         ) { i ->
@@ -466,7 +473,7 @@ private fun CoverPlayArtStage(step: TourStep, modifier: Modifier = Modifier) {
 
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(28.dp))
+            .clip(SmoothCornerShape(28.dp))
             .background(accent.copy(alpha = 0.14f)),
         contentAlignment = Alignment.Center
     ) {
@@ -485,6 +492,7 @@ private fun CoverPlayArtStage(step: TourStep, modifier: Modifier = Modifier) {
             Art.PINCH -> CoverPlayArtPinch()
             Art.HOLD -> CoverPlayArtHold()
             Art.CONTROLS -> CoverPlayArtControls()
+            Art.SEEKBAR -> CoverPlayArtSeekbar()
             Art.LOCK -> CoverPlayArtLock()
         }
     }
@@ -572,7 +580,7 @@ private fun CoverPlayArtNav() {
             Modifier.fillMaxWidth(0.78f).align(Alignment.Center).offset(y = 28.dp),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            listOf("Home", "Folders", "Playlists", "Settings").forEach {
+            listOf("Home", "Stream", "Playlists", "Settings").forEach {
                 Text(
                     it, modifier = Modifier.weight(1f), textAlign = TextAlign.Center,
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
@@ -629,7 +637,7 @@ private fun CoverPlayMiniGestureBar(icon: Int, label: String, level: Float) {
         Box(
             Modifier
                 .width(30.dp).height(66.dp)
-                .clip(RoundedCornerShape(15.dp))
+                .clip(SmoothCornerShape(15.dp))
                 .background(ui.palette.textPrimary.copy(alpha = 0.12f))
         ) {
             Box(
@@ -637,7 +645,7 @@ private fun CoverPlayMiniGestureBar(icon: Int, label: String, level: Float) {
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .fillMaxHeight(level.coerceIn(0f, 1f))
-                    .clip(RoundedCornerShape(15.dp))
+                    .clip(SmoothCornerShape(15.dp))
                     .background(accent)
             )
         }
@@ -800,6 +808,24 @@ private fun CoverPlayArtControls() {
 }
 
 @Composable
+private fun CoverPlayArtSeekbar() {
+    val ui = LocalAppUiSettings.current
+    val accent = ui.accent
+    val ink = ui.palette.textPrimary
+    val t = rememberCoverPlayLoop(4200)
+    val ph = (sin(t * 2f * PI.toFloat() - PI.toFloat() / 2f) + 1f) / 2f
+    Canvas(Modifier.fillMaxWidth(0.82f).height(60.dp)) {
+        val cy = size.height / 2f
+        val trackH = 6.dp.toPx()
+        val handleX = 12.dp.toPx() + (size.width - 24.dp.toPx()) * (0.12f + 0.76f * ph)
+        val gap = 10.dp.toPx()
+        drawRoundRect(accent, Offset(0f, cy - trackH / 2f), Size((handleX - gap).coerceAtLeast(0f), trackH), CornerRadius(trackH / 2f))
+        drawRoundRect(ink.copy(alpha = 0.18f), Offset(handleX + gap, cy - trackH / 2f), Size((size.width - handleX - gap).coerceAtLeast(0f), trackH), CornerRadius(trackH / 2f))
+        drawCircle(accent, 10.dp.toPx(), Offset(handleX, cy))
+    }
+}
+
+@Composable
 private fun CoverPlayArtLock() {
     val ui = LocalAppUiSettings.current
     val accent = ui.accent
@@ -810,8 +836,8 @@ private fun CoverPlayArtLock() {
             AnimatedContent(
                 targetState = open,
                 transitionSpec = {
-                    (fadeIn(tween(140)) + scaleIn(initialScale = 0.5f, animationSpec = spring(0.55f, 520f)))
-                        .togetherWith(fadeOut(tween(90)) + scaleOut(targetScale = 0.5f))
+                    (NoEnter + scaleIn(initialScale = 0.5f, animationSpec = spring(0.55f, 520f)))
+                        .togetherWith(NoExit + scaleOut(targetScale = 0.5f))
                 },
                 label = "lockGlyph"
             ) { o ->

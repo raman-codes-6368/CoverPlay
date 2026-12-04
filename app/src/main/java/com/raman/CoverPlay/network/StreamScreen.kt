@@ -1,6 +1,7 @@
 package com.raman.CoverPlay.network
 
 import android.content.ClipboardManager
+import com.raman.CoverPlay.ui.theme.SmoothCornerShape
 import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -139,7 +140,7 @@ private fun CoverPlayStreamHero(onPlayUrl: (String) -> Unit) {
     var url by remember { mutableStateOf("") }
     val canPlay = url.isNotBlank()
     val submit = { if (canPlay) onPlayUrl(normalizeStreamUrl(url)) }
-    CoverPlaySolidCard(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(CoverPlayTokens.Radius.largeCard)) {
+    CoverPlaySolidCard(modifier = Modifier.fillMaxWidth(), shape = SmoothCornerShape(CoverPlayTokens.Radius.largeCard)) {
         Column(Modifier.fillMaxWidth().padding(CoverPlayDimens.cardPadding)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 CoverPlayBrandIconContainer(active = true, size = CoverPlayDimens.iconContainer) {
@@ -157,7 +158,7 @@ private fun CoverPlayStreamHero(onPlayUrl: (String) -> Unit) {
             }
             Spacer(Modifier.height(14.dp))
 
-            val inputShape = RoundedCornerShape(CoverPlayTokens.Radius.input)
+            val inputShape = SmoothCornerShape(CoverPlayTokens.Radius.input)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()

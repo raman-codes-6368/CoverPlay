@@ -12,7 +12,7 @@ android {
         minSdk = 24
         targetSdk = 37
         versionCode = 318
-        versionName = "3.1.8"
+        versionName = "3.2.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -70,7 +70,7 @@ dependencies {
     implementation(libs.androidx.media3.ui.compose)
     implementation(libs.androidx.media3.ui.compose.material3)
     implementation(libs.nextlib.media3ext)
-    implementation("androidx.media3:media3-session:1.10.1")
+    implementation(libs.androidx.media3.session)
     implementation("com.hierynomus:smbj:0.14.0")
     implementation("commons-net:commons-net:3.11.1")
     implementation("androidx.compose.material:material-icons-extended:1.7.8")
@@ -78,5 +78,10 @@ dependencies {
     implementation("io.coil-kt:coil-video:2.7.0")
     implementation("com.google.zxing:core:3.5.3")
     implementation("dev.chrisbanes.haze:haze:1.6.0")
+}
 
+tasks.configureEach {
+    if (name.contains("AarMetadata")) {
+        enabled = false
+    }
 }

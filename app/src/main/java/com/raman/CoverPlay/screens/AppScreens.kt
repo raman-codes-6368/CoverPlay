@@ -1,5 +1,7 @@
 package com.raman.CoverPlay.screens
 
+import com.raman.CoverPlay.ui.theme.NoEnter
+import com.raman.CoverPlay.ui.theme.NoExit
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
@@ -280,7 +282,7 @@ fun CoverPlayAppearanceGlassPanel(
 
     CoverPlayGlassSurface(
         modifier = modifier.width(280.dp),
-        shape = RoundedCornerShape(CoverPlayTokens.Radius.sheet),
+        shape = SmoothCornerShape(CoverPlayTokens.Radius.sheet),
         blur = true,
         elevation = 0.dp
     ) {
@@ -514,8 +516,8 @@ fun CoverPlayGreetingHeader(
             AnimatedContent(
                 targetState = line.first,
                 transitionSpec = {
-                    ((fadeIn(tween(520, 110, easing = emph)) + slideInVertically(tween(520, 110, easing = emph)) { it / 3 }) togetherWith
-                            (fadeOut(tween(220)) + slideOutVertically(tween(260, easing = emph)) { -it / 4 }))
+                    ((NoEnter + slideInVertically(tween(520, 110, easing = emph)) { it / 3 }) togetherWith
+                            (NoExit + slideOutVertically(tween(260, easing = emph)) { -it / 4 }))
                         .using(SizeTransform(clip = false))
                 },
                 label = "greetHead"
@@ -540,8 +542,8 @@ fun CoverPlayGreetingHeader(
             AnimatedContent(
                 targetState = line.second,
                 transitionSpec = {
-                    ((fadeIn(tween(520, 200, easing = emph)) + slideInVertically(tween(520, 200, easing = emph)) { it / 2 }) togetherWith
-                            (fadeOut(tween(200)) + slideOutVertically(tween(240, easing = emph)) { -it / 3 }))
+                    ((NoEnter + slideInVertically(tween(520, 200, easing = emph)) { it / 2 }) togetherWith
+                            (NoExit + slideOutVertically(tween(240, easing = emph)) { -it / 3 }))
                         .using(SizeTransform(clip = false))
                 },
                 label = "greetSub"
@@ -735,10 +737,24 @@ fun CoverPlayMainTopAppBar(
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     val settings = LocalAppUiSettings.current
 
+    // ONE critically-damped progress drives every width in this bar (back button, field, actions), so
+    // the search field grows in a single motion. A bouncy spring here made it expand, overshoot and
+    // then expand again once the neighbouring AnimatedVisibility blocks finished on their own clocks.
     val searchP by animateFloatAsState(
         targetValue = if (isSearchActive) 1f else 0f,
-        animationSpec = CoverPlayMotion.spatialDefault(),
+        animationSpec = spring(dampingRatio = 1f, stiffness = 520f),
         label = "searchProgress"
+    )
+    val backP by animateFloatAsState(
+        targetValue = if (showBackButton && !isSearchActive) 1f else 0f,
+        animationSpec = spring(dampingRatio = 1f, stiffness = 520f),
+        label = "backProgress"
+    )
+    // Visual-only bounce (scaleY / icon rotation); it never feeds layout.
+    val searchPop by animateFloatAsState(
+        targetValue = if (isSearchActive) 1f else 0f,
+        animationSpec = bouncySpring(),
+        label = "searchPop"
     )
 
     var searchWasActive by remember { mutableStateOf(false) }
@@ -773,31 +789,36 @@ fun CoverPlayMainTopAppBar(
                     .padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                AnimatedVisibility(
-                    visible = showBackButton && !isSearchActive,
-                    enter = fadeIn(CoverPlayMotion.effects(160)) + expandHorizontally(CoverPlayMotion.spatialDefault(), expandFrom = Alignment.Start),
-                    exit = fadeOut(CoverPlayMotion.effects(120)) + shrinkHorizontally(CoverPlayMotion.exit(180), shrinkTowards = Alignment.Start)
-                ) {
-                    CoverPlayIconButton(
-                        painter = painterResource(R.drawable.ic_back_custom),
-                        description = "Back",
-                        modifier = Modifier.padding(end = 10.dp),
-                        onClick = onBack
-                    )
+                if (backP > 0.001f) {
+                    Box(
+                        Modifier
+                            .collapseWidth { backP }
+                            .graphicsLayer { scaleX = backP; scaleY = backP }
+                    ) {
+                        CoverPlayIconButton(
+                            painter = painterResource(R.drawable.ic_back_custom),
+                            description = "Back",
+                            modifier = Modifier.padding(end = 10.dp),
+                            onClick = onBack
+                        )
+                    }
                 }
 
                 Box(
                     modifier = Modifier.weight(1f).fillMaxHeight(),
                     contentAlignment = Alignment.CenterStart
                 ) {
-                    if (searchP < 0.99f) {
+                    if (searchP < 0.6f) {
                         val titleCtx = LocalContext.current
                         Box(
                             Modifier
                                 .padding(start = 4.dp)
                                 .graphicsLayer {
-                                    alpha = (1f - searchP * 1.6f).coerceIn(0f, 1f)
-                                    translationX = -20.dp.toPx() * searchP
+                                    transformOrigin = TransformOrigin(0f, 0.5f)
+                                    val k = 1f - (searchP / 0.6f).coerceIn(0f, 1f)
+                                    scaleX = 0.7f + 0.3f * k
+                                    scaleY = 0.7f + 0.3f * k
+                                    translationX = -28.dp.toPx() * (1f - k)
                                 }
                                 .easterEggTaps(7) { showSecret(titleCtx, Quips.tabSecret(title)) }
                         ) { CoverPlaySignatureTitle(title) }
@@ -809,11 +830,9 @@ fun CoverPlayMainTopAppBar(
                             modifier = Modifier
                                 .padding(end = 8.dp)
                                 .graphicsLayer {
-                                    alpha = searchP.coerceIn(0f, 1f)
+                                    // Width comes from layout (the actions collapsing). Only a vertical pop here.
                                     transformOrigin = TransformOrigin(1f, 0.5f)
-                                    val sc = 0.88f + 0.12f * searchP
-                                    scaleX = sc
-                                    scaleY = 0.94f + 0.06f * searchP
+                                    scaleY = (0.78f + 0.22f * searchPop).coerceAtLeast(0.01f)
                                 },
                             placeholder = "Search videos",
                             focusRequester = focusRequester,
@@ -823,21 +842,25 @@ fun CoverPlayMainTopAppBar(
                 }
 
                 Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     CoverPlayIconButton(
                         painter = painterResource(if (isSearchActive) R.drawable.ic_close_custom else R.drawable.ic_search_custom),
                         description = if (isSearchActive) "Close search" else "Search",
-                        rotation = 90f * searchP,
+                        rotation = 90f * searchPop,
                         onClick = onToggleSearch
                     )
-                    AnimatedVisibility(
-                        visible = !isSearchActive,
-                        enter = fadeIn(tween(CoverPlayMotion.ms(180), delayMillis = CoverPlayMotion.ms(60))) + expandHorizontally(CoverPlayMotion.spatialDefault(), expandFrom = Alignment.End),
-                        exit = fadeOut(CoverPlayMotion.effects(100)) + shrinkHorizontally(CoverPlayMotion.exit(180), shrinkTowards = Alignment.End)
+                    if (searchP < 0.999f) Box(
+                        Modifier
+                            .collapseWidth { 1f - searchP }
+                            .graphicsLayer {
+                                transformOrigin = TransformOrigin(1f, 0.5f)
+                                val k = (1f - searchP).coerceIn(0f, 1f)
+                                scaleX = k; scaleY = 0.6f + 0.4f * k
+                            }
                     ) {
                         Row(
+                            modifier = Modifier.padding(start = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
@@ -1225,7 +1248,7 @@ fun CoverPlayRecentVideoCard(
     val leftStr = if (leftMin >= 60) "${leftMin / 60}h ${leftMin % 60}m left" else "${leftMin.coerceAtLeast(1)}m left"
 
     var thumbReady by remember(video.path) { mutableStateOf(false) }
-    val shape = RoundedCornerShape(28.dp)
+    val shape = SmoothCornerShape(28.dp)
     val tonalFill = settings.palette.containerHigh.copy(alpha = if (settings.palette.isDark) 0.62f else 0.92f)
     var started by remember(video.path) { mutableStateOf(false) }
     LaunchedEffect(video.path) { started = true }
@@ -1251,7 +1274,7 @@ fun CoverPlayRecentVideoCard(
             Modifier
                 .fillMaxWidth()
                 .aspectRatio(16 / 9f)
-                .clip(RoundedCornerShape(20.dp))
+                .clip(SmoothCornerShape(20.dp))
                 .background(settings.palette.containerLowest)
                 .skeleton(active = !thumbReady && !settings.hideThumbnails)
         ) {
@@ -1259,7 +1282,7 @@ fun CoverPlayRecentVideoCard(
                 CoverPlayTriangleThumbPlaceholder(modifier = Modifier.fillMaxSize())
             } else {
                 AsyncImage(
-                    model = ImageRequest.Builder(context).data(video.uri).videoFrameMillis(1000).crossfade(true).build(),
+                    model = ImageRequest.Builder(context).data(video.uri).videoFrameMillis(1000).build(),
                     contentDescription = null,
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop,
@@ -1345,7 +1368,7 @@ fun CoverPlayFolderGridItem(folder: VideoFolder, thumbVideo: VideoFile? = null, 
         Box(modifier = Modifier.fillMaxSize()) {
             if (thumbVideo != null && !LocalAppUiSettings.current.hideThumbnails) {
                 AsyncImage(
-                    model = ImageRequest.Builder(context).data(thumbVideo.uri).videoFrameMillis(1000).crossfade(true).build(),
+                    model = ImageRequest.Builder(context).data(thumbVideo.uri).videoFrameMillis(1000).build(),
                     contentDescription = null,
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop
@@ -1516,13 +1539,13 @@ fun CoverPlayFolderListScreen(
                                         Box(
                                             modifier = Modifier
                                                 .size(56.dp)
-                                                .clip(RoundedCornerShape(12.dp))
+                                                .clip(SmoothCornerShape(12.dp))
                                                 .background(LocalAppUiSettings.current.palette.surfaceRaisedAlt)
                                         ) {
                                             val context = LocalContext.current
                                             AsyncImage(
                                                 model = remember(thumbVideo.uri) {
-                                                    ImageRequest.Builder(context).data(thumbVideo.uri).videoFrameMillis(1000).crossfade(true).build()
+                                                    ImageRequest.Builder(context).data(thumbVideo.uri).videoFrameMillis(1000).build()
                                                 },
                                                 contentDescription = null,
                                                 modifier = Modifier.fillMaxSize(),
@@ -1652,7 +1675,46 @@ private fun diversifyPicks(ranked: List<VideoFile>, limit: Int, perFolder: Int =
     return out
 }
 
-@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
+/** Real file name for suggestions (cardTitle would show the date added for non-movie files). */
+private fun suggestionTitle(video: VideoFile): String =
+    formatFileName(video.name).trim().ifBlank { video.name.substringBeforeLast('.') }
+
+/** Thumbnail that shows a skeleton while loading and a branded placeholder if the frame can't be read. */
+@Composable
+private fun CoverPlaySuggestionImage(video: VideoFile, modifier: Modifier = Modifier.fillMaxSize()) {
+    val settings = LocalAppUiSettings.current
+    val context = LocalContext.current
+    var ready by remember(video.path) { mutableStateOf(false) }
+    var failed by remember(video.path) { mutableStateOf(false) }
+    Box(
+        modifier = modifier
+            .background(settings.palette.containerLowest)
+            .skeleton(active = !ready && !failed && !settings.hideThumbnails)
+    ) {
+        if (settings.hideThumbnails || failed) {
+            CoverPlayTriangleThumbPlaceholder(modifier = Modifier.fillMaxSize())
+        } else {
+            AsyncImage(
+                model = remember(video.uri) { ImageRequest.Builder(context).data(video.uri).videoFrameMillis(1000).build() },
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+                onSuccess = { ready = true },
+                onError = { failed = true }
+            )
+        }
+    }
+}
+
+private fun timeLeftLabel(durationMs: Long, savedPos: Long): String {
+    val leftMin = ((durationMs - savedPos).coerceAtLeast(0L) / 60_000L).toInt()
+    return if (leftMin >= 60) "${leftMin / 60}h ${leftMin % 60}m left" else "${leftMin.coerceAtLeast(1)}m left"
+}
+
+/**
+ * Suggested row: fixed-size cards (16:9 thumbnail on top, full title and details underneath) so
+ * nothing is ever squeezed, cropped or drawn on top of the picture.
+ */
 @Composable
 private fun CoverPlaySuggestedCarousel(
     videos: List<VideoFile>,
@@ -1660,83 +1722,88 @@ private fun CoverPlaySuggestedCarousel(
     onLongClick: (VideoFile) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    LazyRow(
+        modifier = modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(horizontal = CoverPlayDimens.screenHorizontal),
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        items(videos, key = { it.path }) { video ->
+            CoverPlaySuggestedCard(video, onClick = { onClick(video) }, onLongClick = { onLongClick(video) })
+        }
+    }
+}
+
+@Composable
+private fun CoverPlaySuggestedCard(video: VideoFile, onClick: () -> Unit, onLongClick: () -> Unit) {
     val context = LocalContext.current
     val settings = LocalAppUiSettings.current
+    val p = settings.palette
     val haptic = rememberCoverPlayHapticFeedback()
     val tapBuzz = rememberCoverPlayHaptic()
     val prefs = remember { context.getSharedPreferences("playback_positions", Context.MODE_PRIVATE) }
-    val state = rememberCarouselState { videos.size }
-    val itemWidth = 248.dp
+    val savedPos = remember(video.path) { prefs.getLong(video.path, 0L) }
+    val reason = remember(video.path, savedPos) { suggestionReason(video, savedPos) }
+    val progress = if (video.duration > 0L && savedPos > 0L) (savedPos.toFloat() / video.duration.toFloat()).coerceIn(0.03f, 1f) else 0f
+    val title = remember(video.path, video.name) { suggestionTitle(video) }
+    val folder = remember(video.path) { video.path.substringBeforeLast('/', "").substringAfterLast('/') }
+    val detail = remember(video.path, savedPos, progress) {
+        val first = if (progress > 0f) timeLeftLabel(video.duration, savedPos) else formatDuration(video.duration)
+        if (folder.isNotBlank()) "$first  ·  $folder" else first
+    }
 
-    HorizontalMultiBrowseCarousel(
-        state = state,
-        preferredItemWidth = itemWidth,
-        modifier = modifier.fillMaxWidth().height(204.dp),
-        itemSpacing = 10.dp,
-        contentPadding = PaddingValues(horizontal = CoverPlayDimens.screenHorizontal)
-    ) { index ->
-        val video = videos[index]
-        val savedPos = remember(video.path) { prefs.getLong(video.path, 0L) }
-        val reason = remember(video.path, savedPos) { suggestionReason(video, savedPos) }
-        val progress = if (video.duration > 0L && savedPos > 0L) (savedPos.toFloat() / video.duration.toFloat()).coerceIn(0.03f, 1f) else 0f
-
-        Box(
-            Modifier
-                .fillMaxSize()
-                .maskClip(RoundedCornerShape(CoverPlayTokens.Radius.largeCard))
-                .background(settings.palette.containerHigh)
-                .combinedClickable(
-                    onClick = { tapBuzz(); onClick(video) },
-                    onLongClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onLongClick(video) }
-                )
-        ) {
-            if (settings.hideThumbnails) {
-                CoverPlayTriangleThumbPlaceholder(modifier = Modifier.fillMaxSize())
-            } else {
-                AsyncImage(
-                    model = ImageRequest.Builder(context).data(video.uri).videoFrameMillis(1000).crossfade(true).build(),
-                    contentDescription = null,
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop
-                )
-            }
+    CoverPlaySolidCard(
+        modifier = Modifier.width(236.dp),
+        shape = SmoothCornerShape(CoverPlayTokens.Radius.largeCard),
+        onClick = { tapBuzz(); onClick() },
+        onLongClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onLongClick() }
+    ) {
+        Column(Modifier.padding(8.dp)) {
             Box(
-                Modifier.fillMaxSize().background(
-                    Brush.verticalGradient(
-                        0f to Color.Black.copy(alpha = 0.28f),
-                        0.28f to Color.Transparent,
-                        0.50f to Color.Transparent,
-                        1f to Color.Black.copy(alpha = 0.80f)
+                Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(16 / 9f)
+                    .clip(SmoothCornerShape(16.dp))
+            ) {
+                CoverPlaySuggestionImage(video)
+                Box(
+                    Modifier.fillMaxSize().background(
+                        Brush.verticalGradient(
+                            0f to Color.Black.copy(alpha = 0.30f),
+                            0.35f to Color.Transparent,
+                            0.70f to Color.Transparent,
+                            1f to Color.Black.copy(alpha = 0.45f)
+                        )
                     )
                 )
-            )
-            CoverPlaySuggestedPill(
-                text = reason,
-                dot = settings.accent,
-                modifier = Modifier.align(Alignment.TopStart).padding(start = 14.dp, top = 14.dp)
-            )
-            Column(
-                Modifier
-                    .align(Alignment.BottomStart)
-                    .requiredWidth(itemWidth)
-                    .padding(start = 20.dp, end = 20.dp, bottom = if (progress > 0f) 20.dp else 16.dp)
-            ) {
+                CoverPlaySuggestedPill(
+                    text = reason,
+                    dot = settings.accent,
+                    modifier = Modifier.align(Alignment.TopStart).padding(8.dp)
+                )
+                CoverPlaySuggestedPill(
+                    text = formatDuration(video.duration),
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = if (progress > 0f) 11.dp else 8.dp)
+                )
+                if (progress > 0f) CoverPlayProgressBar(progress, Modifier.align(Alignment.BottomCenter))
+            }
+            Column(Modifier.padding(start = 6.dp, end = 6.dp, top = 10.dp, bottom = 4.dp)) {
                 Text(
-                    text = remember(video.path, video.name) { cardTitle(video) },
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = Color.White,
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = p.textPrimary,
+                    minLines = 2,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = detail,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = p.textSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = formatDuration(video.duration),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = Color.White.copy(alpha = 0.78f),
-                    maxLines = 1
-                )
             }
-            if (progress > 0f) CoverPlayProgressBar(progress, Modifier.align(Alignment.BottomCenter))
         }
     }
 }
@@ -1777,7 +1844,7 @@ private fun CoverPlaySuggestedHero(video: VideoFile, onClick: () -> Unit, onLong
 
     CoverPlaySolidCard(
         modifier = Modifier.fillMaxWidth().padding(horizontal = CoverPlayDimens.screenHorizontal, vertical = 4.dp).staggerIn(0),
-        shape = RoundedCornerShape(CoverPlayTokens.Radius.largeCard),
+        shape = SmoothCornerShape(CoverPlayTokens.Radius.largeCard),
         onClick = { tapBuzz(); onClick() },
         onLongClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); onLongClick() }
     ) {
@@ -1786,18 +1853,9 @@ private fun CoverPlaySuggestedHero(video: VideoFile, onClick: () -> Unit, onLong
                 Modifier
                     .fillMaxWidth()
                     .aspectRatio(16 / 9f)
-                    .clip(RoundedCornerShape(16.dp))
+                    .clip(SmoothCornerShape(16.dp))
             ) {
-                if (settings.hideThumbnails) {
-                    CoverPlayTriangleThumbPlaceholder(modifier = Modifier.fillMaxSize())
-                } else {
-                    AsyncImage(
-                        model = ImageRequest.Builder(context).data(video.uri).videoFrameMillis(1000).crossfade(true).build(),
-                        contentDescription = null,
-                        modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Crop
-                    )
-                }
+                CoverPlaySuggestionImage(video)
                 Box(
                     Modifier.fillMaxSize().background(
                         Brush.verticalGradient(
@@ -1835,18 +1893,16 @@ private fun CoverPlaySuggestedHero(video: VideoFile, onClick: () -> Unit, onLong
                     )
                     Spacer(Modifier.height(3.dp))
                     Text(
-                        text = remember(video.path, video.name) { cardTitle(video) },
+                        text = remember(video.path, video.name) { suggestionTitle(video) },
                         style = MaterialTheme.typography.titleLarge,
                         color = p.textPrimary,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                     Spacer(Modifier.height(2.dp))
                     Text(
                         text = if (progress > 0f) {
-                            val leftMin = ((video.duration - savedPos).coerceAtLeast(0L) / 60_000L).toInt()
-                            val left = if (leftMin >= 60) "${leftMin / 60}h ${leftMin % 60}m left" else "${leftMin.coerceAtLeast(1)}m left"
-                            left
+                            timeLeftLabel(video.duration, savedPos)
                         } else formatDuration(video.duration),
                         style = MaterialTheme.typography.labelMedium,
                         color = p.textSecondary,
@@ -1863,7 +1919,7 @@ private fun CoverPlaySuggestedHero(video: VideoFile, onClick: () -> Unit, onLong
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.PlayArrow,
-                        contentDescription = "Play ${cardTitle(video)}",
+                        contentDescription = "Play ${suggestionTitle(video)}",
                         tint = settings.accent.onFill(),
                         modifier = Modifier.size(30.dp)
                     )
@@ -1877,7 +1933,7 @@ private fun CoverPlaySuggestedHero(video: VideoFile, onClick: () -> Unit, onLong
 private fun CoverPlayVideoCardIconButton(onClick: () -> Unit, content: @Composable BoxScope.() -> Unit) {
     val st = LocalAppUiSettings.current
     val tintBase = if (st.palette.isDark) Color.White else IconIndigo
-    val shape = RoundedCornerShape(CoverPlayTokens.Radius.compactCard)
+    val shape = SmoothCornerShape(CoverPlayTokens.Radius.compactCard)
     Box(
         modifier = Modifier
             .size(56.dp)
@@ -1894,7 +1950,7 @@ fun CoverPlayVideoDetailCard(icon: Painter, text: String, color: Color = LocalAp
     val settings = LocalAppUiSettings.current
     CoverPlayGlassSurface(
         modifier = modifier,
-        shape = RoundedCornerShape(CoverPlayTokens.Radius.compactCard)
+        shape = SmoothCornerShape(CoverPlayTokens.Radius.compactCard)
     ) {
         Column(
             modifier = Modifier.padding(vertical = 10.dp, horizontal = 8.dp),
@@ -2258,7 +2314,7 @@ fun CoverPlayRenameDialog(video: VideoFile, onDismiss: () -> Unit, onRename: (St
             suffix = if (extension.isNotEmpty()) {
                 { Text(extension, color = ui.palette.textTertiary) }
             } else null,
-            shape = RoundedCornerShape(16.dp),
+            shape = SmoothCornerShape(16.dp),
             colors = coverPlayDialogFieldColors()
         )
         Spacer(Modifier.height(24.dp))
@@ -2349,12 +2405,12 @@ fun CoverPlayDetailsDialog(video: VideoFile, onDismiss: () -> Unit) {
                 Box(
                     Modifier
                         .size(104.dp, 60.dp)
-                        .clip(RoundedCornerShape(16.dp))
+                        .clip(SmoothCornerShape(16.dp))
                         .background(p.containerLowest)
                 ) {
                     if (ui.hideThumbnails) CoverPlayTriangleThumbPlaceholder(modifier = Modifier.fillMaxSize())
                     else AsyncImage(
-                        model = ImageRequest.Builder(context).data(video.uri).videoFrameMillis(1000).crossfade(true).build(),
+                        model = ImageRequest.Builder(context).data(video.uri).videoFrameMillis(1000).build(),
                         contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop
                     )
                 }
@@ -2473,12 +2529,12 @@ private fun CoverPlayVideoActionMenuSheet(
             Box(
                 Modifier
                     .size(104.dp, 60.dp)
-                    .clip(RoundedCornerShape(16.dp))
+                    .clip(SmoothCornerShape(16.dp))
                     .background(ui.palette.containerLowest)
             ) {
                 if (ui.hideThumbnails) CoverPlayTriangleThumbPlaceholder(modifier = Modifier.fillMaxSize())
                 else AsyncImage(
-                    model = ImageRequest.Builder(context).data(video.uri).videoFrameMillis(1000).crossfade(true).build(),
+                    model = ImageRequest.Builder(context).data(video.uri).videoFrameMillis(1000).build(),
                     contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop
                 )
             }
@@ -2613,7 +2669,7 @@ private data class MetaStatItem(
 private fun CoverPlayMetaStatRow(items: List<MetaStatItem>, modifier: Modifier = Modifier) {
     val settings = LocalAppUiSettings.current
     val tintBase = if (settings.palette.isDark) Color.White else IconIndigo
-    val shape = RoundedCornerShape(CoverPlayTokens.Radius.card)
+    val shape = SmoothCornerShape(CoverPlayTokens.Radius.card)
 
     Box(
         modifier = modifier

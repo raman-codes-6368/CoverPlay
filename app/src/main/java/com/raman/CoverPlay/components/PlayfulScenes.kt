@@ -1,7 +1,11 @@
 package com.raman.CoverPlay.components
 
 import android.widget.Toast
-import androidx.compose.animation.Crossfade
+import com.raman.CoverPlay.ui.theme.SmoothCornerShape
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.togetherWith
+import com.raman.CoverPlay.ui.theme.springIn
+import com.raman.CoverPlay.ui.theme.springOut
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -305,7 +309,7 @@ fun CoverPlayNoResultsScene(query: String, modifier: Modifier = Modifier.fillMax
             }
         )
         Spacer(Modifier.height(8.dp))
-        Crossfade(targetState = copy, animationSpec = tween(350), label = "noResCopy") { (title, sub) ->
+        AnimatedContent(targetState = copy, transitionSpec = { springIn(0.8f) togetherWith springOut(0.8f) }, label = "noResCopy") { (title, sub) ->
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
                     text = title,
@@ -480,7 +484,7 @@ fun CoverPlayCorruptVideoScene(
                 }
             )
             Spacer(Modifier.height(6.dp))
-            Crossfade(targetState = joke, animationSpec = tween(350), label = "corruptCopy") { (title, sub) ->
+            AnimatedContent(targetState = joke, transitionSpec = { springIn(0.8f) togetherWith springOut(0.8f) }, label = "corruptCopy") { (title, sub) ->
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
                         text = title,
@@ -505,7 +509,7 @@ fun CoverPlayCorruptVideoScene(
                 textAlign = TextAlign.Center,
                 maxLines = 2,
                 modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(SmoothCornerShape(10.dp))
                     .background(Color.White.copy(alpha = 0.06f))
                     .padding(horizontal = 10.dp, vertical = 5.dp)
             )
@@ -673,6 +677,16 @@ object Quips {
             "sort" in t || "filter" in t || "layout" in t || "view" in t -> listOf("Order from chaos. Your library, your rules.", "Sort it like it's hot.")
             "theme" in t || "appearance" in t -> listOf("Dress your player. Drip responsibly.")
             "file action" in t -> listOf("Pick a power. Any power.", "Choose your own adventure, file edition.")
+            "sleep" in t || "timer" in t -> listOf("Dozed off mid-plot? We'll hit pause for you.", "Sweet dreams. We'll turn the movie off.", "The only timer that cares about your sleep.")
+            "loop" in t || "repeat" in t -> listOf("Again! Again! Again!", "Groundhog Day, but you picked it.", "A–B and back again. Hobbit style.")
+            "frame" in t -> listOf("One frame at a time. Very CSI.", "Zoom. Enhance. Step. Enhance.")
+            "screenshot" in t -> listOf("Say cheese. Or at least, say frame.", "Evidence for the group chat.")
+            "mirror" in t || "flip" in t -> listOf("Mirror, mirror, on the screen.", "Everything is backwards. On purpose.")
+            "background" in t || "audio only" in t -> listOf("Screen off, vibes on.", "Podcast mode: unlocked.")
+            "network" in t || "smb" in t || "ftp" in t || "webdav" in t || "server" in t -> listOf("Your NAS called. It wants to be watched.", "Plugging into the mothership.", "Connecting to a server far, far away.")
+            "motion" in t || "animation" in t -> listOf("Smooth or fast. Both are tasteful.", "Zoom zoom, or flow flow.")
+            "amoled" in t || "black" in t -> listOf("Pure black. Your battery says thanks.", "Into the void. In a good way.")
+            "lock" in t -> listOf("Toddler-proofing in progress.", "Tap tap. Nope. Still locked.")
             "control" in t || "more" in t || "option" in t -> listOf("The control room. Please don't press the red button.", "Behind the three dots lives the good stuff.")
             "folder" in t || "browse" in t || "up next" in t -> listOf("Ctrl+F, but with feelings.", "Choose your next adventure.")
             "online" in t || "search" in t -> listOf("Searching the internet so you don't have to.", "Seek and ye shall find. Probably.")
@@ -684,12 +698,13 @@ object Quips {
     fun settingsPage(page: SettingsPage): String = when (page) {
         SettingsPage.MAIN -> "Tweak responsibly. With great settings comes great screen time."
         SettingsPage.APPEARANCE -> "Dress your player. Drip responsibly."
+        SettingsPage.NAVIGATION -> "Where to? The bottom bar knows the way."
         SettingsPage.PLAYBACK -> "Under the hood: hamsters, coffee and codecs."
         SettingsPage.GESTURES -> "Swipe right on good settings."
         SettingsPage.PLAYER_CUSTOMIZE -> "Your player, your rules. Move things around."
         SettingsPage.PRIVACY_HISTORY -> "What happens in CoverPlay stays in CoverPlay."
         SettingsPage.ABOUT_DEVELOPER -> "Made with caffeine, curiosity and a suspicious amount of Kotlin."
-        SettingsPage.ABOUT_APP -> "Version 3.1.8: now with 12% more easter eggs. (Unverified.)"
+        SettingsPage.ABOUT_APP -> "Version 3.2.1: now with 12% more easter eggs. (Unverified.)"
     }
 
     fun empty(title: String): String = pick(
@@ -738,7 +753,7 @@ object Quips {
     }
 
     private val updates = listOf(
-        "CoverPlay v3.1.8 is up to date. Faster than your Wi-Fi.",
+        "CoverPlay v3.2.1 is up to date. Faster than your Wi-Fi.",
         "Latest version confirmed. Nothing to download, go watch something.",
         "You're current. Unlike your watchlist."
     )

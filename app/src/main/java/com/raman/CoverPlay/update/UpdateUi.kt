@@ -3,6 +3,7 @@
 package com.raman.CoverPlay.update
 
 import android.widget.Toast
+import com.raman.CoverPlay.ui.theme.SmoothCornerShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -116,7 +117,7 @@ fun CoverPlayUpdateDialog(info: UpdateInfo, onDismiss: () -> Unit) {
                 Modifier
                     .fillMaxWidth()
                     .heightIn(max = 190.dp)
-                    .clip(RoundedCornerShape(16.dp))
+                    .clip(SmoothCornerShape(16.dp))
                     .background(ui.palette.containerHighest.copy(alpha = 0.6f))
                     .verticalScroll(rememberScrollState())
                     .padding(14.dp)
@@ -201,7 +202,7 @@ fun CoverPlayUpdateDialog(info: UpdateInfo, onDismiss: () -> Unit) {
                 style = MaterialTheme.typography.labelSmall,
                 color = ui.accent,
                 modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(SmoothCornerShape(8.dp))
                     .clickable { UpdateInstaller.openReleasePage(context, info.pageUrl) }
                     .padding(vertical = 6.dp, horizontal = 4.dp)
             )

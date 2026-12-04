@@ -1,5 +1,9 @@
 package com.raman.CoverPlay
 
+import com.raman.CoverPlay.ui.theme.NoEnter
+import com.raman.CoverPlay.ui.theme.NoExit
+import com.raman.CoverPlay.ui.theme.springIn
+import com.raman.CoverPlay.ui.theme.springOut
 import android.Manifest
 import android.app.Activity
 import android.app.PictureInPictureParams
@@ -101,6 +105,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.Log
@@ -129,6 +134,7 @@ import com.raman.CoverPlay.navigation.NavChrome
 import com.raman.CoverPlay.network.CoverPlayStreamScreen
 import com.raman.CoverPlay.network.LocalNetwork
 import com.raman.CoverPlay.network.NetRoutingDataSourceFactory
+import com.raman.CoverPlay.network.StreamHttp
 import com.raman.CoverPlay.network.rememberLocalNetworkAccess
 import com.raman.CoverPlay.network.NetworkAuth
 import com.raman.CoverPlay.network.NetworkNav
@@ -140,6 +146,7 @@ import com.raman.CoverPlay.player.ChapterReader
 import com.raman.CoverPlay.player.CoverPlayGestureIndicator
 import com.raman.CoverPlay.player.CoverPlayPlayerLockOverlay
 import com.raman.CoverPlay.player.CoverPlayPlayerPanel
+import com.raman.CoverPlay.player.PlayerSheetPresence
 import com.raman.CoverPlay.player.CoverPlayControlGrid
 import com.raman.CoverPlay.player.CoverPlayControlTile
 import com.raman.CoverPlay.player.CoverPlayControlPair
@@ -208,6 +215,9 @@ import dev.chrisbanes.haze.HazeState
 import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.NextRenderersFactory
 import java.io.File
 import com.raman.CoverPlay.player.SubtitleSupport
+import com.raman.CoverPlay.player.SubtitleParser
+import java.io.IOException
+import com.raman.CoverPlay.player.ExternalSubtitle
 import com.raman.CoverPlay.player.cleanSubtitleQuery
 import com.raman.CoverPlay.update.CoverPlayUpdateDialog
 import com.raman.CoverPlay.update.UpdateChecker
@@ -215,13 +225,16 @@ import com.raman.CoverPlay.update.UpdateInfo
 import com.raman.CoverPlay.ui.theme.CoverPlayUiPrefs
 import java.util.concurrent.TimeUnit
 import kotlin.math.*
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 import org.json.JSONArray
 import org.json.JSONObject
+import androidx.compose.ui.graphics.drawscope.rotate
 
 private const val RECENTS_PREFS = "recent_videos"
 private const val RECENTS_KEY = "items"
@@ -246,7 +259,7 @@ private const val RECENTS_KEEP_DAYS = 7L
 private const val RECENTS_KEEP_MS = RECENTS_KEEP_DAYS * 24L * 60L * 60L * 1000L
 
 private const val OPENSUBTITLES_API_KEY = "wacgn80dDk8d54nmhTOUSEW67rz4AumW"
-private const val OPENSUBTITLES_USER_AGENT = "CoverPlay v3.1.8"
+private const val OPENSUBTITLES_USER_AGENT = "CoverPlay v3.2.1"
 
 fun formatFileName(name: String): String {
     val nameWithoutExt = name.substringBeforeLast(".")
@@ -335,14 +348,84 @@ fun CoverPlayBrandTriangle(modifier: Modifier = Modifier, contentDescription: St
 }
 
 @Composable
-fun CoverPlayTriangleThumbPlaceholder(modifier: Modifier = Modifier, triangleFraction: Float = 0.32f) {
-    Box(
-        modifier = modifier.background(LocalAppUiSettings.current.palette.surfaceRaisedAlt),
+fun CoverPlayTriangleThumbPlaceholder(
+    modifier: Modifier = Modifier,
+    triangleFraction: Float = 0.38f
+) {
+    val ui = LocalAppUiSettings.current
+    val accent = ui.accent
+    val palette = ui.palette
+
+    // Pops in on a bouncy spring, then keeps a slow, springy "breath" so it never looks frozen.
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { shown = true }
+    val pop by animateFloatAsState(
+        targetValue = if (shown) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.45f, stiffness = 380f),
+        label = "thumbPlaceholderPop"
+    )
+    val infinite = rememberInfiniteTransition(label = "m3eThumbPlaceholder")
+    val haloTurn by infinite.animateFloat(
+        initialValue = 0f, targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(26000, easing = LinearEasing)),
+        label = "haloTurn"
+    )
+    val badgeTurn by infinite.animateFloat(
+        initialValue = 0f, targetValue = -360f,
+        animationSpec = infiniteRepeatable(tween(42000, easing = LinearEasing)),
+        label = "badgeTurn"
+    )
+    val breathe by infinite.animateFloat(
+        initialValue = 0.97f, targetValue = 1.05f,
+        animationSpec = infiniteRepeatable(tween(2200, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "breathe"
+    )
+    val onAccent = accent.onFill()
+    val base = androidx.compose.ui.graphics.lerp(palette.surfaceRaisedAlt, accent, if (palette.isDark) 0.16f else 0.12f)
+
+    BoxWithConstraints(
+        modifier = modifier.background(base),
         contentAlignment = Alignment.Center
     ) {
-        CoverPlayBrandTriangle(
-            modifier = Modifier.fillMaxSize(triangleFraction),
+        val minDim = minOf(maxWidth, maxHeight)
+        val badgeSize = (minDim * triangleFraction * 1.25f).coerceAtLeast(26.dp)
+        val iconSize = badgeSize * 0.50f
+
+        // Big soft halo: a slowly turning scalloped shape, tonal so it never fights the thumbnail grid.
+        Box(
+            modifier = Modifier
+                .size(badgeSize * 1.9f)
+                .graphicsLayer {
+                    rotationZ = haloTurn
+                    val sc = pop * breathe
+                    scaleX = sc; scaleY = sc
+                }
+                .clip(CoverPlayMaterialShapes.softBurst())
+                .background(accent.copy(alpha = if (palette.isDark) 0.18f else 0.16f))
         )
+
+        // Solid bouncy badge with a high-contrast play glyph.
+        Box(
+            modifier = Modifier
+                .size(badgeSize)
+                .graphicsLayer {
+                    rotationZ = badgeTurn
+                    val sc = (pop * (0.5f + 0.5f * breathe)).coerceAtLeast(0f)
+                    scaleX = sc; scaleY = sc
+                }
+                .clip(CoverPlayMaterialShapes.cookie9())
+                .background(accent),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_play_custom),
+                contentDescription = "Play",
+                tint = onAccent,
+                modifier = Modifier
+                    .size(iconSize)
+                    .graphicsLayer { rotationZ = -badgeTurn }
+            )
+        }
     }
 }
 
@@ -355,6 +438,8 @@ object PipState {
 class MainActivity : ComponentActivity() {
     var onVolumeKeyEvent: ((Int, KeyEvent) -> Boolean)? = null
     var intentVideoUri by mutableStateOf<Uri?>(null)
+    /** True while an in-app system picker (e.g. subtitle file) is opening: that must not start picture-in-picture. */
+    @Volatile var suppressPip = false
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         if (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
@@ -401,7 +486,6 @@ class MainActivity : ComponentActivity() {
             .setAspectRatio(PipState.aspectRatio)
             .build()
         try {
-            PipState.isInPip = true
             enterPictureInPictureMode(params)
         } catch (e: Exception) {
             PipState.isInPip = false
@@ -411,7 +495,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        if (PipState.canEnterPip) enterPipModeNow()
+        if (PipState.canEnterPip && !suppressPip) enterPipModeNow()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        suppressPip = false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) PipState.isInPip = isInPictureInPictureMode
     }
 
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
@@ -429,8 +519,8 @@ fun CoverPlayMainApp(externalVideoUri: Uri? = null, onConsumed: () -> Unit = {})
     AnimatedContent(
         targetState = showSplash,
         transitionSpec = {
-            fadeIn(animationSpec = tween(500)) togetherWith
-                    fadeOut(animationSpec = tween(500))
+            androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(CoverPlayMotion.ms(280), easing = CoverPlayMotion.EmphasizedDecelerate)) togetherWith
+                    androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(CoverPlayMotion.ms(160), easing = CoverPlayMotion.EmphasizedAccelerate))
         },
         label = "SplashTransition"
     ) { isShowingSplash ->
@@ -488,7 +578,7 @@ fun CoverPlayMainContent(externalVideoUri: Uri? = null, onConsumed: () -> Unit =
             }
             .bitmapConfig(android.graphics.Bitmap.Config.RGB_565)
             .allowRgb565(true)
-            .crossfade(true)
+
             .build().also { coil.Coil.setImageLoader(it) }
     }
 
@@ -609,6 +699,7 @@ fun CoverPlayMainContent(externalVideoUri: Uri? = null, onConsumed: () -> Unit =
                     if (dy == 0f) return Offset.Zero
                     if ((dy < 0f) != (acc < 0f)) acc = 0f
                     acc += dy
+                    if (!CoverPlayUiPrefs.navHideOnScroll) { navCollapsed = false; return Offset.Zero }
                     if (acc < -24f) navCollapsed = true
                     else if (acc > 24f) navCollapsed = false
                     return Offset.Zero
@@ -624,6 +715,7 @@ fun CoverPlayMainContent(externalVideoUri: Uri? = null, onConsumed: () -> Unit =
             ) { v, _ -> NavChrome.fold = v }
         }
         LaunchedEffect(currentScreen) { navCollapsed = false; AppChrome.reveal() }
+        LaunchedEffect(CoverPlayUiPrefs.navHideOnScroll) { if (!CoverPlayUiPrefs.navHideOnScroll) navCollapsed = false }
 
         var rescanning by remember { mutableStateOf(false) }
         val rescanLibraries: () -> Unit = {
@@ -689,12 +781,10 @@ fun CoverPlayMainContent(externalVideoUri: Uri? = null, onConsumed: () -> Unit =
             containerColor = Color.Transparent,
             contentWindowInsets = WindowInsets(0, 0, 0, 0)
         ) { innerPadding ->
-            val dlgBlur by animateDpAsState(if (DialogBlur.count > 0) 18.dp else 0.dp, tween(250), label = "dlgBlur")
             val ambientVideoUri = remember(recentEntries.size, selectedVideo) {
                 selectedVideo?.uri ?: recentEntries.firstOrNull()?.video?.uri
             }
             CoverPlayCinematicBackground(
-                modifier = if (dlgBlur > 0.dp) Modifier.blur(dlgBlur) else Modifier,
                 ambientArtUri = ambientVideoUri,
                 backdrop = backdrop,
                 hazeState = hazeState,
@@ -706,8 +796,8 @@ fun CoverPlayMainContent(externalVideoUri: Uri? = null, onConsumed: () -> Unit =
                     )
                     AnimatedVisibility(
                         visible = currentScreen != Screen.PLAYER,
-                        enter = slideInVertically(animationSpec = CoverPlayMotion.spatialDefault()) { it } + fadeIn(CoverPlayMotion.effects(220)),
-                        exit = slideOutVertically(animationSpec = CoverPlayMotion.exit(200)) { it } + fadeOut(CoverPlayMotion.effects(160)),
+                        enter = slideInVertically(animationSpec = CoverPlayMotion.spatialDefault()) { it } + NoEnter,
+                        exit = slideOutVertically(animationSpec = CoverPlayMotion.exit(200)) { it } + NoExit,
                         modifier = Modifier.align(Alignment.BottomCenter)
                     ) {
                         CoverPlayBottomNavigationBar(
@@ -732,48 +822,15 @@ fun CoverPlayMainContent(externalVideoUri: Uri? = null, onConsumed: () -> Unit =
                         AnimatedContent(
                             targetState = currentScreen,
                             transitionSpec = {
-                                val ease = CoverPlayMotion.EmphasizedDecelerate
-                                fun depth(s: Screen): Float = when (s) {
-                                    Screen.HOME -> 0f
-                                    Screen.FOLDERS -> 1f
-                                    Screen.STREAM -> 1f
-                                    Screen.FOLDER_VIDEOS -> 0.5f
-                                    Screen.PLAYLISTS -> 2f
-                                    Screen.SETTINGS -> 3f
-                                    Screen.NETWORK -> 1.5f
-                                    else -> 0f
-                                }
-                                val forward = depth(targetState) >= depth(initialState)
-                                val isDrill = (initialState == Screen.HOME && targetState == Screen.FOLDER_VIDEOS) ||
-                                        (initialState == Screen.FOLDER_VIDEOS && targetState == Screen.HOME) ||
-                                        (initialState == Screen.STREAM && targetState == Screen.NETWORK) ||
+                                val drillForward = (initialState == Screen.HOME && targetState == Screen.FOLDER_VIDEOS) ||
+                                        (initialState == Screen.STREAM && targetState == Screen.NETWORK)
+                                val drillBack = (initialState == Screen.FOLDER_VIDEOS && targetState == Screen.HOME) ||
                                         (initialState == Screen.NETWORK && targetState == Screen.STREAM)
-
-                                when {
-                                    targetState == Screen.PLAYER -> (
-                                            (fadeIn(tween(CoverPlayMotion.ms(280), easing = ease)) + scaleIn(tween(CoverPlayMotion.ms(380), easing = ease), initialScale = 0.92f)) togetherWith
-                                                    (fadeOut(tween(CoverPlayMotion.ms(160))) + scaleOut(tween(CoverPlayMotion.ms(300), easing = ease), targetScale = 0.97f))
-                                            ).apply { targetContentZIndex = 1f } using SizeTransform(clip = false)
-
-                                    initialState == Screen.PLAYER -> (
-                                            (fadeIn(tween(CoverPlayMotion.ms(260), easing = ease)) + scaleIn(tween(CoverPlayMotion.ms(340), easing = ease), initialScale = 0.97f)) togetherWith
-                                                    (fadeOut(tween(CoverPlayMotion.ms(180))) + scaleOut(tween(CoverPlayMotion.ms(300), easing = ease), targetScale = 0.94f))
-                                            ).apply { targetContentZIndex = -1f } using SizeTransform(clip = false)
-
-                                    isDrill && forward -> (
-                                            (slideInHorizontally(tween(CoverPlayMotion.ms(380), easing = ease)) { it / 4 } + fadeIn(tween(CoverPlayMotion.ms(260), easing = ease))) togetherWith
-                                                    (slideOutHorizontally(tween(CoverPlayMotion.ms(380), easing = ease)) { -it / 6 } + fadeOut(tween(CoverPlayMotion.ms(200))))
-                                            ).apply { targetContentZIndex = 1f } using SizeTransform(clip = false)
-
-                                    isDrill -> (
-                                            (slideInHorizontally(tween(CoverPlayMotion.ms(380), easing = ease)) { -it / 6 } + fadeIn(tween(CoverPlayMotion.ms(260), easing = ease))) togetherWith
-                                                    (slideOutHorizontally(tween(CoverPlayMotion.ms(380), easing = ease)) { it / 4 } + fadeOut(tween(CoverPlayMotion.ms(200))))
-                                            ).apply { targetContentZIndex = -1f } using SizeTransform(clip = false)
-
-                                    else -> (
-                                            fadeIn(tween(CoverPlayMotion.ms(220), easing = ease)) togetherWith fadeOut(tween(CoverPlayMotion.ms(220), easing = ease))
-                                            ) using SizeTransform(clip = false)
-                                }
+                                val direction = if (drillForward) 1 else if (drillBack) -1 else 0
+                                val noSize = SizeTransform(clip = false) { _, _ -> snap() }
+                                coverPlayPageTransition(direction).apply {
+                                    targetContentZIndex = if (targetState == Screen.PLAYER) 1f else 0f
+                                } using noSize
                             },
                             label = "ScreenTransition"
                         ) { screen ->
@@ -1223,6 +1280,7 @@ private fun CoverPlayVideoPlayerScreenContent(
         onBack()
     }
     var didRetrySoftwareDecode by remember { mutableStateOf(false) }
+    var streamRetryCount by remember { mutableIntStateOf(0) }
 
     val exoPlayer = remember {
         val renderersFactory = NextRenderersFactory(context).apply {
@@ -1238,21 +1296,14 @@ private fun CoverPlayVideoPlayerScreenContent(
         val extractorsFactory = DefaultExtractorsFactory()
             .setConstantBitrateSeekingEnabled(true)
 
-        val okHttpClient = OkHttpClient.Builder()
-            .connectTimeout(30, TimeUnit.SECONDS)
-            .readTimeout(30, TimeUnit.SECONDS)
-            .writeTimeout(30, TimeUnit.SECONDS)
-            .callTimeout(0, TimeUnit.SECONDS)
-            .retryOnConnectionFailure(true)
-            .addInterceptor(NetworkAuth.interceptor)
-            .build()
-        val httpDataSourceFactory = OkHttpDataSource.Factory(okHttpClient)
-            .setUserAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/119.0.0.0 Safari/537.36")
+        // Shared client: IPv4-first DNS, rotating User-Agent, pooled connections (see StreamingSupport.kt).
+        val httpDataSourceFactory = OkHttpDataSource.Factory(StreamHttp.client)
 
         val dataSourceFactory = DefaultDataSource.Factory(context, NetRoutingDataSourceFactory(context, httpDataSourceFactory))
 
         ExoPlayer.Builder(context)
             .setRenderersFactory(renderersFactory)
+            .setLoadControl(StreamHttp.fastStartLoadControl())
             .setTrackSelector(trackSelector)
             .setMediaSourceFactory(
                 DefaultMediaSourceFactory(context, extractorsFactory).setDataSourceFactory(dataSourceFactory)
@@ -1280,6 +1331,8 @@ private fun CoverPlayVideoPlayerScreenContent(
 
     LaunchedEffect(video.uri) {
         didRetrySoftwareDecode = false
+        streamRetryCount = 0
+        StreamHttp.resetUserAgent()
         abLoopA = -1L
         abLoopB = -1L
     }
@@ -1376,83 +1429,6 @@ private fun CoverPlayVideoPlayerScreenContent(
         }
     }
     var showControls by remember { mutableStateOf(true) }
-    fun attachSubtitle(uri: Uri, nameHint: String? = null) {
-        showLocalSubtitleDialog = false
-        showSubtitleSelector = false
-        showOnlineSubtitleSearch = false
-        scope.launch {
-            val cached = try {
-                withContext(Dispatchers.IO) { SubtitleSupport.importToCache(context, uri, nameHint) }
-            } catch (e: Exception) {
-                android.widget.Toast.makeText(context, "Couldn't load subtitle: ${e.message ?: "unreadable file"}", android.widget.Toast.LENGTH_LONG).show()
-                updateOrientation(context, true, isForcedLandscape, isDarkTheme)
-                showControls = true
-                return@launch
-            }
-            val cur = exoPlayer.currentMediaItem ?: return@launch
-            val idx = exoPlayer.currentMediaItemIndex
-            val pos = exoPlayer.currentPosition
-            val wasPlaying = exoPlayer.playWhenReady
-            val subId = "cp_sub_" + System.nanoTime()
-            val cfg = MediaItem.SubtitleConfiguration.Builder(Uri.fromFile(cached.file))
-                .setId(subId)
-                .setMimeType(cached.mimeType)
-                .setLanguage("und")
-                .setLabel(cached.label)
-                .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
-                .build()
-
-            // Once ExoPlayer has parsed the new track, select it explicitly so it is certain to show.
-            val listener = object : Player.Listener {
-                override fun onTracksChanged(tracks: Tracks) {
-                    for (g in tracks.groups) {
-                        if (g.type != C.TRACK_TYPE_TEXT) continue
-                        for (i in 0 until g.length) {
-                            val f = g.getTrackFormat(i)
-                            if (f.id?.endsWith(subId) == true || f.label == cached.label) {
-                                exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
-                                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
-                                    .setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, i))
-                                    .build()
-                                exoPlayer.removeListener(this)
-                                return
-                            }
-                        }
-                    }
-                }
-            }
-            exoPlayer.addListener(listener)
-
-            val updated = cur.buildUpon()
-                .setSubtitleConfigurations(cur.localConfiguration?.subtitleConfigurations.orEmpty() + cfg)
-                .build()
-            exoPlayer.replaceMediaItem(idx, updated)
-            exoPlayer.seekTo(idx, pos)
-            exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
-                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false).build()
-            exoPlayer.playWhenReady = wasPlaying
-            updateOrientation(context, true, isForcedLandscape, isDarkTheme)
-            showControls = true
-            android.widget.Toast.makeText(context, "Subtitle added: ${cached.label}", android.widget.Toast.LENGTH_SHORT).show()
-            launch { delay(20_000); exoPlayer.removeListener(listener) }
-        }
-    }
-    val subtitlePickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument(),
-        onResult = { uri ->
-            showLocalSubtitleDialog = false
-            showSubtitleSelector = false
-            if (uri != null) {
-                try {
-                    context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                } catch (e: Exception) {}
-                attachSubtitle(uri)
-            } else {
-                updateOrientation(context, true, isForcedLandscape, isDarkTheme)
-                showControls = true
-            }
-        }
-    )
     val isInPip = PipState.isInPip
 
     DisposableEffect(Unit) {
@@ -1487,7 +1463,8 @@ private fun CoverPlayVideoPlayerScreenContent(
             showResumePrompt = false
         }
     }
-    var isLoading by remember { mutableStateOf(true) }
+    var isLoading by remember { mutableStateOf(false) }
+    var hasStartedPlayback by remember { mutableStateOf(false) }
     var isBufferingRaw by remember { mutableStateOf(false) }
     var isPlaying by remember { mutableStateOf(false) }
     var playbackState by remember { mutableIntStateOf(Player.STATE_IDLE) }
@@ -1567,8 +1544,16 @@ private fun CoverPlayVideoPlayerScreenContent(
                 val rotated = size.unappliedRotationDegrees % 180 != 0
                 val w = if (rotated) size.height else size.width
                 val h = if (rotated) size.width else size.height
-                val ratio = (w.toFloat() / h.toFloat()).coerceIn(1f / 2.39f, 2.39f)
+                val par = if (size.pixelWidthHeightRatio > 0f) size.pixelWidthHeightRatio else 1f
+                val ratio = ((if (rotated) w.toFloat() else w * par) / h.toFloat()).coerceIn(0.42f, 2.39f)
                 PipState.aspectRatio = Rational((ratio * 1000).toInt(), 1000)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    runCatching {
+                        context.findActivity()?.setPictureInPictureParams(
+                            PictureInPictureParams.Builder().setAspectRatio(PipState.aspectRatio).build()
+                        )
+                    }
+                }
             }
         }
     }
@@ -1579,6 +1564,7 @@ private fun CoverPlayVideoPlayerScreenContent(
     val currentVideo by rememberUpdatedState(video)
 
     DisposableEffect(exoPlayer) {
+        var lastTransitionUri: Uri? = exoPlayer.currentMediaItem?.localConfiguration?.uri
         val listener = object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
                 Log.e("PLAYER_ERROR", "Playback failed (code=${error.errorCode}, name=${error.errorCodeName})", error)
@@ -1597,6 +1583,35 @@ private fun CoverPlayVideoPlayerScreenContent(
                         exoPlayer.setMediaItem(item, position)
                         exoPlayer.prepare()
                         exoPlayer.play()
+                        return
+                    }
+                }
+
+                // Live HLS that fell behind the window: jump back to the live edge instead of failing.
+                if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
+                    exoPlayer.seekToDefaultPosition()
+                    exoPlayer.prepare()
+                    return
+                }
+
+                // Network links: retry automatically (rotating the User-Agent if the server refused us)
+                // before showing an error, so one flaky attempt doesn't kill a link that mpv would play.
+                val streamUri = exoPlayer.currentMediaItem?.localConfiguration?.uri
+                val isWebLink = streamUri?.scheme.let { it == "http" || it == "https" }
+                if (isWebLink && streamRetryCount < 3 && StreamHttp.isRetryable(error)) {
+                    streamRetryCount++
+                    if (StreamHttp.looksLikeRefusal(error)) StreamHttp.rotateUserAgent()
+                    val resumeAt = exoPlayer.currentPosition.coerceAtLeast(0L)
+                    val item = exoPlayer.currentMediaItem
+                    if (item != null) {
+                        Log.d("PLAYER_ERROR", "Stream retry $streamRetryCount (UA=${StreamHttp.currentUserAgent()})")
+                        scope.launch {
+                            delay(400L * streamRetryCount)
+                            exoPlayer.stop()
+                            exoPlayer.setMediaItem(item, resumeAt)
+                            exoPlayer.prepare()
+                            exoPlayer.play()
+                        }
                         return
                     }
                 }
@@ -1623,14 +1638,24 @@ private fun CoverPlayVideoPlayerScreenContent(
                 playbackState = state
                 isBufferingRaw = state == Player.STATE_BUFFERING
                 if (state == Player.STATE_READY) {
+                    hasStartedPlayback = true
+                    streamRetryCount = 0
                     val d = exoPlayer.duration
                     if (d > 0) duration = d
                 }
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                // Adding a subtitle swaps the current item for a copy of itself. That is not a new video:
+                // don't reset playback state or the controls because of it.
+                val newUri = mediaItem?.localConfiguration?.uri
+                if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED && newUri != null && newUri == lastTransitionUri) {
+                    return
+                }
+                lastTransitionUri = newUri
                 playbackError = null
                 itemEnded = false
+                hasStartedPlayback = false
                 val index = exoPlayer.currentMediaItemIndex
                 if (index >= 0 && index < currentFolderVideos.size) {
                     val newVideo = currentFolderVideos[index]
@@ -1780,6 +1805,117 @@ private fun CoverPlayVideoPlayerScreenContent(
 
     var isMultiTouch by remember { mutableStateOf(false) }
     var pinchSessionActive by remember { mutableStateOf(false) }
+
+    var externalSubs by remember { mutableStateOf<List<ExternalSubtitle>>(emptyList()) }
+    var activeExternalId by remember { mutableStateOf<String?>(null) }
+    var subtitleLoading by remember { mutableStateOf(false) }
+    val touchCancelRef = remember { arrayOfNulls<() -> Unit>(1) }
+    val controlsGuard = remember { longArrayOf(0L) }
+
+    fun selectExternalSubtitle(id: String?) {
+        activeExternalId = id
+        if (id != null) {
+            // Our own renderer draws this track, so silence ExoPlayer's embedded text output.
+            exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
+        } else {
+            playerViewRef?.subtitleView?.setCues(emptyList())
+        }
+    }
+
+    // Subtitles belong to one video: forget them when another video starts.
+    LaunchedEffect(video.path) {
+        if (activeExternalId != null) {
+            exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false).build()
+        }
+        externalSubs = emptyList()
+        activeExternalId = null
+        playerViewRef?.subtitleView?.setCues(emptyList())
+    }
+
+    // Draws the active external subtitle track. Works for every supported format, needs no re-prepare of the player.
+    LaunchedEffect(activeExternalId, playerViewRef, externalSubs) {
+        val sub = externalSubs.firstOrNull { it.id == activeExternalId }
+        val sv = playerViewRef?.subtitleView
+        if (sub == null || sv == null) return@LaunchedEffect
+        var lastText: CharSequence? = null
+        var lastPush = 0L
+        try {
+            while (true) {
+                val cues = sub.cuesAt(exoPlayer.currentPosition)
+                val text = cues.firstOrNull()?.text
+                val now = System.currentTimeMillis()
+                if (text?.toString() != lastText?.toString() || now - lastPush > 700) {
+                    sv.setCues(cues)
+                    lastText = text
+                    lastPush = now
+                }
+                delay(80)
+            }
+        } finally {
+            sv.setCues(emptyList())
+        }
+    }
+
+    fun attachSubtitle(uri: Uri, nameHint: String? = null) {
+        showLocalSubtitleDialog = false
+        showSubtitleSelector = false
+        showOnlineSubtitleSearch = false
+        showControls = true
+        controlsGuard[0] = System.currentTimeMillis() + 900L
+        subtitleLoading = true
+        scope.launch {
+            try {
+                val sub = withContext(Dispatchers.IO) {
+                    val cached = SubtitleSupport.importToCache(context, uri, nameHint)
+                    val cues = SubtitleParser.parse(cached.text)
+                    if (cues.isEmpty()) throw IOException("No subtitle lines found in this file")
+                    ExternalSubtitle("ext_${System.nanoTime()}", cached.label, cues)
+                }
+                externalSubs = externalSubs + sub
+                selectExternalSubtitle(sub.id)
+                android.widget.Toast.makeText(context, "Subtitle loaded: ${sub.label}", android.widget.Toast.LENGTH_SHORT).show()
+            } catch (e: Exception) {
+                android.widget.Toast.makeText(
+                    context,
+                    "Couldn't load subtitle: ${e.message ?: "unreadable file"}",
+                    android.widget.Toast.LENGTH_LONG
+                ).show()
+            } finally {
+                subtitleLoading = false
+                // Make sure no gesture state is left stuck (it would keep the controls hidden).
+                touchCancelRef[0]?.invoke()
+                controlsGuard[0] = System.currentTimeMillis() + 900L
+                if (isLongPressing) exoPlayer.setPlaybackSpeed(currentSpeed)
+                showVerticalBar = false
+                isLongPressing = false
+                pinchSessionActive = false
+                isMultiTouch = false
+                hSeekActive = false
+                isScrubbing = false
+                updateOrientation(context, true, isForcedLandscape, isDarkTheme)
+                showControls = true
+                if (exoPlayer.playbackState != Player.STATE_ENDED) exoPlayer.play()
+            }
+        }
+    }
+    val subtitlePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+        onResult = { uri ->
+            showLocalSubtitleDialog = false
+            showSubtitleSelector = false
+            if (uri != null) {
+                try {
+                    context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                } catch (e: Exception) {}
+                attachSubtitle(uri)
+            } else {
+                updateOrientation(context, true, isForcedLandscape, isDarkTheme)
+                showControls = true
+            }
+        }
+    )
 
     val mainActivity = context.findActivity() as? MainActivity
     DisposableEffect(mainActivity) {
@@ -2020,6 +2156,7 @@ private fun CoverPlayVideoPlayerScreenContent(
             }
 
             override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+                if (System.currentTimeMillis() < controlsGuard[0]) return true
                 showControls = !showControls
                 return true
             }
@@ -2109,6 +2246,13 @@ private fun CoverPlayVideoPlayerScreenContent(
         }
     }
 
+    // Any panel or dialog on top of the player. The controls stay on screen underneath while one is open
+    // and only start their hide timer again once every window has been closed.
+    val anyWindowOpen = showAudioSelector || showSubtitleSelector || showLocalSubtitleDialog ||
+            showOnlineSubtitleSearch || showSubtitleCustomization || showSpeedSelector ||
+            showHUD || showFolderVideos || showExpressiveSheet
+    LaunchedEffect(anyWindowOpen) { if (anyWindowOpen) { showControls = true; touchCancelRef[0]?.invoke() } }
+
     LaunchedEffect(
         showControls, isScrubbing, isPlaying, showVerticalBar, isControlsLocked,
         showAudioSelector, showSubtitleSelector, showLocalSubtitleDialog, showOnlineSubtitleSearch,
@@ -2195,10 +2339,17 @@ private fun CoverPlayVideoPlayerScreenContent(
     }
 
     val isGestureOverlayActive = showVerticalBar || isLongPressing || pinchSessionActive
+    touchCancelRef[0] = {
+        val c = MotionEvent.obtain(0L, 0L, MotionEvent.ACTION_CANCEL, 0f, 0f, 0)
+        runCatching { gestureDetector.onTouchEvent(c) }
+        runCatching { scaleGestureDetector.onTouchEvent(c) }
+        c.recycle()
+    }
 
-    LaunchedEffect(isBufferingRaw, showVerticalBar) {
+    // Spinner only for a stall AFTER playback has begun (never while the video is just opening).
+    LaunchedEffect(isBufferingRaw, showVerticalBar, hasStartedPlayback) {
         if (isBufferingRaw && !showVerticalBar) {
-            delay(500)
+            delay(if (hasStartedPlayback) 400L else 150L)
             if (isBufferingRaw && !showVerticalBar) isLoading = true
         } else {
             isLoading = false
@@ -2206,8 +2357,8 @@ private fun CoverPlayVideoPlayerScreenContent(
     }
 
     val panelOpen = false
-    val panelBlur by animateDpAsState(if (panelOpen) 24.dp else 0.dp, tween(320), label = "panelBlur")
-    val panelScrim by animateFloatAsState(if (panelOpen) 1f else 0f, tween(320), label = "panelScrim")
+    val panelBlur by animateDpAsState(if (panelOpen) 24.dp else 0.dp, CoverPlayMotion.effectsSlow(), label = "panelBlur")
+    val panelScrim by animateFloatAsState(if (panelOpen) 1f else 0f, CoverPlayMotion.effectsSlow(), label = "panelScrim")
 
     Box(
         modifier = Modifier
@@ -2219,7 +2370,7 @@ private fun CoverPlayVideoPlayerScreenContent(
                 model = ImageRequest.Builder(context)
                     .data(video.uri)
                     .videoFrameMillis(1000)
-                    .crossfade(true)
+
                     .build(),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
@@ -2346,8 +2497,8 @@ private fun CoverPlayVideoPlayerScreenContent(
 
             AnimatedVisibility(
                 visible = showResumePrompt,
-                enter = fadeIn(tween(260)) + slideInVertically(tween(320, easing = FastOutSlowInEasing)) { it / 2 },
-                exit = fadeOut(tween(200)) + slideOutVertically(tween(240)) { it / 2 },
+                enter = NoEnter + slideInVertically(CoverPlayMotion.spatialDefault()) { it / 2 },
+                exit = NoExit + slideOutVertically(CoverPlayMotion.spatialDefault()) { it / 2 },
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(bottom = if (isLandscape) 118.dp else 132.dp)
@@ -2386,10 +2537,21 @@ private fun CoverPlayVideoPlayerScreenContent(
                 }
             }
 
+            // Buffering spinner (streams and slow local files): M3E morphing loading indicator.
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                AnimatedVisibility(
+                    visible = (isLoading || subtitleLoading) && !videoEnded,
+                    enter = springIn(0.4f),
+                    exit = springOut(0.4f)
+                ) {
+                    CoverPlayBufferingSpinner()
+                }
+            }
+
             AnimatedVisibility(
-                visible = showControls && !isGestureOverlayActive && !isControlsLocked,
-                enter = fadeIn(animationSpec = tween(300, easing = FastOutSlowInEasing)),
-                exit = fadeOut(animationSpec = tween(200, easing = FastOutSlowInEasing))
+                visible = (showControls || anyWindowOpen) && !isGestureOverlayActive && !isControlsLocked,
+                enter = playerControlsEnter(),
+                exit = playerControlsExit()
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
                     Box(
@@ -2432,7 +2594,7 @@ private fun CoverPlayVideoPlayerScreenContent(
                             PlayerButton.LOCK -> CoverPlayChromeIconButton(painterResource(R.drawable.ic_lock_custom), "Lock", size = sz, backdrop = bd) { isControlsLocked = true }
                             PlayerButton.MORE -> Box {
                                 CoverPlayChromeIconButton(painterResource(R.drawable.ic_player_controls), "Player Controls", active = showExpressiveSheet, size = sz, backdrop = bd) {
-                                    showExpressiveSheet = true; showControls = false
+                                    showExpressiveSheet = true
                                 }
                                 if (anyExtraOn) {
                                     Box(
@@ -2573,7 +2735,7 @@ private fun CoverPlayVideoPlayerScreenContent(
                                     else gestureText = "PREVIOUS"
                                 }
                             }
-                            CoverPlayHeroPlayButton(isPlaying = isPlaying, isEnded = isEnded, size = pc.controlSize.play.dp) {
+                            CoverPlayHeroPlayButton(isPlaying = isPlaying, isEnded = isEnded, size = pc.controlSize.play.dp, hidden = (isLoading || subtitleLoading) && !isEnded) {
                                 if (isEnded) { exoPlayer.seekTo(0); exoPlayer.play(); gestureText = "REPLAY" }
                                 else if (exoPlayer.isPlaying) { exoPlayer.pause(); gestureText = "PAUSED" } else { exoPlayer.play(); gestureText = "PLAYING" }
                             }
@@ -2669,7 +2831,7 @@ private fun CoverPlayVideoPlayerScreenContent(
                                     top = if (isLandscape) 64.dp else 96.dp,
                                     bottom = if (isLandscape) 84.dp else 110.dp
                                 )
-                                .clip(RoundedCornerShape(28.dp))
+                                .clip(SmoothCornerShape(28.dp))
                                 .background(Color.Black.copy(alpha = 0.36f))
                                 .verticalScroll(rememberScrollState())
                                 .padding(vertical = 6.dp, horizontal = 4.dp),
@@ -2694,6 +2856,8 @@ private fun CoverPlayVideoPlayerScreenContent(
                     onRetry = {
                         playbackError = null
                         didRetrySoftwareDecode = false
+                        streamRetryCount = 0
+                        StreamHttp.resetUserAgent()
                         exoPlayer.prepare()
                         exoPlayer.play()
                     },
@@ -2709,8 +2873,8 @@ private fun CoverPlayVideoPlayerScreenContent(
 
             AnimatedVisibility(
                 visible = gestureText.isNotEmpty(),
-                enter = fadeIn(tween(150)) + scaleIn(initialScale = 0.85f, animationSpec = spring(0.7f, 500f)) + slideInVertically(spring(0.8f, 500f)) { -it / 2 },
-                exit = fadeOut(tween(180)) + scaleOut(targetScale = 0.9f, animationSpec = tween(180)),
+                enter = NoEnter + scaleIn(initialScale = 0.85f, animationSpec = spring(0.7f, 500f)) + slideInVertically(spring(0.8f, 500f)) { -it / 2 },
+                exit = NoExit + scaleOut(targetScale = 0.9f, animationSpec = CoverPlayMotion.spatialFast()),
                 modifier = Modifier.align(BiasAlignment(0f, -0.7f))
             ) {
                 Row(
@@ -2764,20 +2928,30 @@ private fun CoverPlayVideoPlayerScreenContent(
                 showSubtitleSelector, exoPlayer, C.TRACK_TYPE_TEXT, { showSubtitleSelector = false },
                 onAddLocalSubtitle = { showLocalSubtitleDialog = true },
                 onSearchOnline = { showOnlineSubtitleSearch = true },
-                onCustomize = { showSubtitleCustomization = true }
+                onCustomize = { showSubtitleCustomization = true },
+                externalSubs = externalSubs,
+                activeExternalId = activeExternalId,
+                onSelectExternal = { selectExternalSubtitle(it) }
             )
-            if (showSubtitleCustomization) CoverPlaySubtitleCustomizationDialog { showSubtitleCustomization = false; subtitleStyleVersion++ }
-            if (showOnlineSubtitleSearch) {
-                CoverPlayOnlineSubtitleSearchDialog(video.name, { showOnlineSubtitleSearch = false }) { url ->
+            PlayerSheetPresence(showSubtitleCustomization) { vis ->
+                CoverPlaySubtitleCustomizationDialog(visible = vis) { showSubtitleCustomization = false; subtitleStyleVersion++ }
+            }
+            PlayerSheetPresence(showOnlineSubtitleSearch) { vis ->
+                CoverPlayOnlineSubtitleSearchDialog(video.name, { showOnlineSubtitleSearch = false }, visible = vis) { url ->
                     attachSubtitle(Uri.parse(url))
                 }
             }
-            if (showLocalSubtitleDialog) {
+            PlayerSheetPresence(showLocalSubtitleDialog) { vis ->
                 CoverPlayLocalSubtitleDialog(
                     video = video,
+                    visible = vis,
                     onDismiss = { showLocalSubtitleDialog = false },
                     onPick = { uri -> showLocalSubtitleDialog = false; attachSubtitle(uri) },
-                    onBrowse = { showLocalSubtitleDialog = false; subtitlePickerLauncher.launch(arrayOf("*/*")) }
+                    onBrowse = {
+                        showLocalSubtitleDialog = false
+                        (context.findActivity() as? MainActivity)?.suppressPip = true
+                        subtitlePickerLauncher.launch(arrayOf("*/*"))
+                    }
                 )
             }
             CoverPlayPlaybackSpeedSidePanel(
@@ -2960,7 +3134,7 @@ private fun CoverPlayVideoPlayerScreenContent(
                         }
                         CoverPlayPlayerPanelDivider()
                         CoverPlayPlayerPanelNavRow(painterResource(R.drawable.ic_subtitles_custom), "Subtitles",
-                            value = selectedTrackLabel(exoPlayer, C.TRACK_TYPE_TEXT, "Default")) {
+                            value = externalSubs.firstOrNull { it.id == activeExternalId }?.label ?: selectedTrackLabel(exoPlayer, C.TRACK_TYPE_TEXT, "Default")) {
                             showExpressiveSheet = false; showSubtitleSelector = true
                         }
                         if (folderVideos.size > 1) {
@@ -2989,7 +3163,7 @@ private fun CoverPlayUpNextCard(
 ) {
     val accent = LocalAppUiSettings.current.accent
     val prog by animateFloatAsState(seconds / total.toFloat(), tween(1000, easing = LinearEasing), label = "upNextRing")
-    val shape = RoundedCornerShape(CoverPlayTokens.Radius.card)
+    val shape = SmoothCornerShape(CoverPlayTokens.Radius.card)
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -3083,7 +3257,7 @@ private fun CoverPlayChromeIconButton(
     val interaction = remember { MutableInteractionSource() }
     val press by rememberCoverPlayPressScale(interaction, 0.86f)
     val haptic = rememberCoverPlayHaptic()
-    val sel by animateFloatAsState(if (active) 1f else 0f, tween(180), label = "chromeSel")
+    val sel by animateFloatAsState(if (active) 1f else 0f, CoverPlayMotion.effectsDefault(), label = "chromeSel")
     val tint = lerp(Color.White, lerp(settings.accent, settings.highlight, 0.55f), sel.coerceIn(0f, 1f))
 
     Box(
@@ -3117,9 +3291,12 @@ private fun CoverPlayHeroPlayButton(
     isPlaying: Boolean,
     isEnded: Boolean,
     size: androidx.compose.ui.unit.Dp = 52.dp,
+    hidden: Boolean = false,
     onClick: () -> Unit
 ) {
     val interaction = remember { MutableInteractionSource() }
+    // While the loading spinner is on screen the button steps aside (it sits in the same spot).
+    val showAmount by animateFloatAsState(if (hidden) 0f else 1f, tween(180), label = "heroHide")
     val scale by rememberCoverPlayPressScale(interaction, 0.92f)
     val haptic = rememberCoverPlayHaptic(HapticFeedbackType.LongPress)
     val accent = LocalAppUiSettings.current.accent
@@ -3128,9 +3305,9 @@ private fun CoverPlayHeroPlayButton(
     Box(
         modifier = Modifier
             .size(size)
-            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .graphicsLayer { scaleX = scale * (0.7f + 0.3f * showAmount); scaleY = scale * (0.7f + 0.3f * showAmount); alpha = showAmount }
             .clip(CircleShape)
-            .clickable(interactionSource = interaction, indication = null) {
+            .clickable(enabled = !hidden, interactionSource = interaction, indication = null) {
                 haptic()
                 onClick()
             },
@@ -3142,26 +3319,64 @@ private fun CoverPlayHeroPlayButton(
             periodMillis = if (isPlaying) 22000 else 44000,
             modifier = Modifier.fillMaxSize()
         )
+        // Ended: replay glyph. Otherwise the play triangle morphs into pause while turning 90 degrees (as in mpvEx).
         AnimatedContent(
-            targetState = when { isEnded -> 0; isPlaying -> 1; else -> 2 },
+            targetState = isEnded,
             transitionSpec = {
-                (fadeIn(tween(140)) + scaleIn(initialScale = 0.7f, animationSpec = tween(140)))
-                    .togetherWith(fadeOut(tween(90)) + scaleOut(targetScale = 0.7f, animationSpec = tween(90)))
+                (NoEnter + scaleIn(initialScale = 0.7f, animationSpec = CoverPlayMotion.spatialFast()))
+                    .togetherWith(NoExit + scaleOut(targetScale = 0.7f, animationSpec = CoverPlayMotion.spatialFast()))
             },
             label = "heroIcon"
-        ) { state ->
-            Icon(
-                painterResource(
-                    when (state) {
-                        0 -> R.drawable.ic_replay_custom
-                        1 -> R.drawable.ic_pause_custom
-                        else -> R.drawable.ic_play_custom
-                    }
-                ),
-                contentDescription = if (state == 1) "Pause" else "Play",
-                tint = ink,
-                modifier = Modifier.size(size * 0.42f)
-            )
+        ) { ended ->
+            if (ended) {
+                Icon(
+                    painterResource(R.drawable.ic_replay_custom),
+                    contentDescription = "Replay",
+                    tint = ink,
+                    modifier = Modifier.size(size * 0.5f)
+                )
+            } else {
+                CoverPlayPlayPauseGlyph(isPlaying = isPlaying, tint = ink, modifier = Modifier.size(size * 0.5f))
+            }
+        }
+    }
+}
+
+/**
+ * Exact port of mpvEx's anim_play_to_pause AnimatedVectorDrawable: the triangle is two sub-paths that morph
+ * into two bars while the whole group rotates 0 to 90 degrees around the centre. 300 ms, fast_out_slow_in.
+ * Drawn on a 24 x 24 viewport.
+ */
+@Composable
+private fun CoverPlayPlayPauseGlyph(isPlaying: Boolean, tint: Color, modifier: Modifier = Modifier) {
+    val t by animateFloatAsState(
+        targetValue = if (isPlaying) 1f else 0f,
+        animationSpec = tween(300, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+        label = "playPauseMorph"
+    )
+    // pathData from (play) and to (pause): "M a L b L c L d L a" x2, same structure so points interpolate 1:1.
+    val from = floatArrayOf(
+        8f, 5f, 8f, 12f, 19f, 12f, 19f, 12f, 8f, 5f,
+        8f, 12f, 8f, 19f, 19f, 12f, 19f, 12f, 8f, 12f
+    )
+    val to = floatArrayOf(
+        5f, 6f, 5f, 10f, 19f, 10f, 19f, 6f, 5f, 6f,
+        5f, 14f, 5f, 18f, 19f, 18f, 19f, 14f, 5f, 14f
+    )
+    androidx.compose.foundation.Canvas(modifier) {
+        val k = size.minDimension / 24f
+        val path = androidx.compose.ui.graphics.Path()
+        for (sub in 0..1) {
+            val o = sub * 10
+            for (i in 0 until 5) {
+                val x = (from[o + i * 2] + (to[o + i * 2] - from[o + i * 2]) * t) * k
+                val y = (from[o + i * 2 + 1] + (to[o + i * 2 + 1] - from[o + i * 2 + 1]) * t) * k
+                if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            }
+            path.close()
+        }
+        rotate(degrees = 90f * t, pivot = androidx.compose.ui.geometry.Offset(center.x, center.y)) {
+            drawPath(path, tint)
         }
     }
 }
@@ -3252,7 +3467,7 @@ fun CoverPlayBrowserVideoRow(video: VideoFile, isSelected: Boolean, onClick: () 
                 CoverPlayTriangleThumbPlaceholder(modifier = Modifier.fillMaxSize())
             } else {
                 AsyncImage(
-                    model = ImageRequest.Builder(context).data(video.uri).videoFrameMillis(1000).crossfade(true).build(),
+                    model = ImageRequest.Builder(context).data(video.uri).videoFrameMillis(1000).build(),
                     contentDescription = null,
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop
@@ -3417,19 +3632,43 @@ fun CoverPlayTrackSelectionPanel(
     onDismiss: () -> Unit,
     onAddLocalSubtitle: () -> Unit = {},
     onSearchOnline: (() -> Unit)? = null,
-    onCustomize: (() -> Unit)? = null
+    onCustomize: (() -> Unit)? = null,
+    externalSubs: List<ExternalSubtitle> = emptyList(),
+    activeExternalId: String? = null,
+    onSelectExternal: (String?) -> Unit = {}
 ) {
     val isAudio = trackType == C.TRACK_TYPE_AUDIO
+    // Read the tracks as state. Reading player.currentTracks directly never recomposed, so a subtitle that
+    // was just added (or selected) never appeared in this list until the whole player screen was rebuilt.
+    var tracks by remember { mutableStateOf(player.currentTracks) }
+    var trackParams by remember { mutableStateOf(player.trackSelectionParameters) }
+    DisposableEffect(player) {
+        tracks = player.currentTracks
+        trackParams = player.trackSelectionParameters
+        val l = object : Player.Listener {
+            override fun onTracksChanged(t: Tracks) { tracks = t }
+            override fun onTrackSelectionParametersChanged(parameters: TrackSelectionParameters) { trackParams = parameters }
+        }
+        player.addListener(l)
+        onDispose { player.removeListener(l) }
+    }
     CoverPlayPlayerPanel(visible = visible, onDismiss = onDismiss, title = if (isAudio) "Audio track" else "Subtitles") {
-        val groups = player.currentTracks.groups.filter { it.type == trackType }
-        val textOff = player.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT)
+        val groups = tracks.groups.filter { it.type == trackType }
+        val textOff = trackParams.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT)
         CoverPlayPlayerPanelSection(if (isAudio) "Available tracks" else "Subtitle track") {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (!isAudio) {
-                    CoverPlayPlayerPanelOptionRow("Off", "No subtitles", selected = textOff) {
+                    CoverPlayPlayerPanelOptionRow("Off", "No subtitles", selected = textOff && activeExternalId == null) {
+                        onSelectExternal(null)
                         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
                             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
                         onDismiss()
+                    }
+                    externalSubs.forEach { ext ->
+                        CoverPlayPlayerPanelOptionRow(ext.label, "Added subtitle", selected = ext.id == activeExternalId) {
+                            onSelectExternal(ext.id)
+                            onDismiss()
+                        }
                     }
                 }
                 if (groups.isEmpty() && isAudio) {
@@ -3438,12 +3677,13 @@ fun CoverPlayTrackSelectionPanel(
                 groups.forEach { group ->
                     for (i in 0 until group.length) {
                         val track = group.getTrackFormat(i)
-                        val selected = group.isTrackSelected(i) && (isAudio || !textOff)
+                        val selected = group.isTrackSelected(i) && (isAudio || (!textOff && activeExternalId == null))
                         val sub = listOfNotNull(
                             track.language?.uppercase(),
                             if (isAudio && track.channelCount > 0) "${track.channelCount}ch" else null
                         ).joinToString(" · ").ifEmpty { null }
                         CoverPlayPlayerPanelOptionRow(track.label ?: (if (isAudio) "Track ${i + 1}" else "Subtitle ${i + 1}"), sub, selected) {
+                            if (!isAudio) onSelectExternal(null)
                             player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
                                 .apply { if (!isAudio) setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false) }
                                 .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, i))
@@ -3798,7 +4038,7 @@ fun fetchVideosInFolder(context: Context, folderPath: String, videos: MutableLis
 
 @UnstableApi
 @Composable
-fun CoverPlaySubtitleCustomizationDialog(onDismiss: () -> Unit) {
+fun CoverPlaySubtitleCustomizationDialog(visible: Boolean = true, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
     val isLandscape = configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
@@ -3826,18 +4066,19 @@ fun CoverPlaySubtitleCustomizationDialog(onDismiss: () -> Unit) {
             .apply()
     }
 
-    CoverPlayDialog(
+    CoverPlayPlayerPanel(
+        visible = visible,
         onDismiss = { savePrefs(); onDismiss() },
-        title = "Subtitle Appearance",
-        modifier = Modifier.fillMaxWidth(if (isLandscape) 0.6f else 0.95f)
+        title = "Subtitle Appearance"
     ) {
+        // The panel already scrolls; a second verticalScroll here crashes (infinite height constraint).
         Column(
-            modifier = Modifier.verticalScroll(rememberScrollState()),
+            modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(24.dp)
         ) {
             CoverPlayGlassSurface(
                 modifier = Modifier.fillMaxWidth().height(120.dp),
-                shape = RoundedCornerShape(CoverPlayTokens.Radius.sheet),
+                shape = SmoothCornerShape(CoverPlayTokens.Radius.sheet),
                 overVideo = true,
                 tint = Color.Black.copy(alpha = bgAlpha.coerceAtLeast(0.3f))
             ) {
@@ -3941,6 +4182,7 @@ fun CoverPlaySubtitleCustomizationDialog(onDismiss: () -> Unit) {
 fun CoverPlayOnlineSubtitleSearchDialog(
     videoTitle: String,
     onDismiss: () -> Unit,
+    visible: Boolean = true,
     onSubtitleSelected: (String) -> Unit
 ) {
     val configuration = LocalConfiguration.current
@@ -4034,7 +4276,7 @@ fun CoverPlayOnlineSubtitleSearchDialog(
         conn.setRequestProperty("Accept", "application/json")
         conn.connectTimeout = 8000
         conn.readTimeout = 8000
-        val body = JSONObject().apply { put("file_id", fileId) }.toString()
+        val body = JSONObject().apply { put("file_id", fileId); put("sub_format", "srt") }.toString()
         conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
 
         val code = conn.responseCode
@@ -4072,10 +4314,10 @@ fun CoverPlayOnlineSubtitleSearchDialog(
 
     LaunchedEffect(Unit) { if (searchQuery.isNotBlank()) doSearch() }
 
-    CoverPlayDialog(
+    CoverPlayPlayerPanel(
+        visible = visible,
         onDismiss = onDismiss,
-        title = "Cloud Subtitles",
-        modifier = Modifier.fillMaxWidth(if (isLandscape) 0.6f else 0.95f)
+        title = "Cloud Subtitles"
     ) {
         Column {
             Row(
@@ -4098,13 +4340,13 @@ fun CoverPlayOnlineSubtitleSearchDialog(
                         focusedTextColor = LocalAppUiSettings.current.palette.textPrimary,
                         unfocusedTextColor = LocalAppUiSettings.current.palette.textPrimary
                     ),
-                    shape = RoundedCornerShape(14.dp)
+                    shape = SmoothCornerShape(14.dp)
                 )
 
                 Box(
                     modifier = Modifier
                         .size(48.dp)
-                        .clip(RoundedCornerShape(14.dp))
+                        .clip(SmoothCornerShape(14.dp))
                         .background(if (isSearching) LocalAppUiSettings.current.palette.surfaceRaisedAlt else LocalAppUiSettings.current.palette.containerHigh)
                         .clickable(enabled = !isSearching) { doSearch() },
                     contentAlignment = Alignment.Center
@@ -4173,7 +4415,7 @@ fun CoverPlayOnlineSubtitleSearchDialog(
                                         Box(
                                             modifier = Modifier
                                                 .size(46.dp)
-                                                .clip(RoundedCornerShape(14.dp))
+                                                .clip(SmoothCornerShape(14.dp))
                                                 .background(LocalAppUiSettings.current.palette.containerHigh),
                                             contentAlignment = Alignment.Center
                                         ) {
@@ -4202,7 +4444,7 @@ fun CoverPlayOnlineSubtitleSearchDialog(
                                             ) {
                                                 Surface(
                                                     color = BrandCyan.copy(alpha = 0.15f),
-                                                    shape = RoundedCornerShape(6.dp),
+                                                    shape = SmoothCornerShape(6.dp),
                                                     border = BorderStroke(0.5.dp, BrandCyan.copy(alpha = 0.4f))
                                                 ) {
                                                     Text(
@@ -4428,9 +4670,10 @@ fun CoverPlayLocalSubtitleDialog(
     video: VideoFile,
     onDismiss: () -> Unit,
     onPick: (Uri) -> Unit,
-    onBrowse: () -> Unit
+    onBrowse: () -> Unit,
+    visible: Boolean = true
 ) {
-    val exts = setOf("srt", "vtt", "ass", "ssa", "ttml", "dfxp")
+    val exts = SubtitleSupport.EXTENSIONS - "txt" - "xml"
     val base = File(video.path).nameWithoutExtension
     val files = remember(video.path) {
         runCatching {
@@ -4441,66 +4684,31 @@ fun CoverPlayLocalSubtitleDialog(
         }.getOrDefault(emptyList())
     }
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
-    ) {
-        CoverPlayDialogBackdrop(blurRadius = 36, dim = 0.45f)
-        CoverPlayCinematicPanel(
-            modifier = Modifier
-                .widthIn(max = 360.dp)
-                .fillMaxWidth(0.85f)
-                .padding(16.dp),
-            shape = RoundedCornerShape(CoverPlayTokens.Radius.sheet)
-        ) {
-            Column(
-                modifier = Modifier.padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        "Local Subtitles",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = CoverPlayTokens.Palette.textPrimary
-                    )
-                    CoverPlayDialogCloseButton(onClick = onDismiss)
-                }
-
-                Column(
-                    modifier = Modifier
-                        .heightIn(max = 220.dp)
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    if (files.isEmpty()) {
-                        Text(
-                            "No readable subtitle files next to this video. Use \"Browse file manager\" to pick one.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = CoverPlayTokens.Palette.textSecondary,
-                            modifier = Modifier.padding(vertical = 8.dp)
-                        )
-                    } else {
-                        files.forEach { f ->
-                            CoverPlayPlayerPanelOptionRow(
-                                title = f.name,
-                                subtitle = "${f.extension.uppercase()} file",
-                                selected = false,
-                                onClick = { onPick(Uri.fromFile(f)) }
-                            )
-                        }
-                    }
-                }
-
-                CoverPlayButton(
-                    text = "Browse file manager",
-                    onClick = onBrowse,
-                    modifier = Modifier.fillMaxWidth()
+    CoverPlayPlayerPanel(visible = visible, onDismiss = onDismiss, title = "Local Subtitles") {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (files.isEmpty()) {
+                Text(
+                    "No readable subtitle files next to this video. Use \"Browse file manager\" to pick one.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = CoverPlayTokens.Palette.textSecondary,
+                    modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp)
                 )
+            } else {
+                files.forEach { f ->
+                    CoverPlayPlayerPanelOptionRow(
+                        title = f.name,
+                        subtitle = "${f.extension.uppercase()} file",
+                        selected = false,
+                        onClick = { onPick(Uri.fromFile(f)) }
+                    )
+                }
             }
+            Spacer(Modifier.height(6.dp))
+            CoverPlayButton(
+                text = "Browse file manager",
+                onClick = onBrowse,
+                modifier = Modifier.fillMaxWidth()
+            )
         }
     }
 }
